@@ -495,7 +495,9 @@ def cap_figure(e,zh):
         p.line(x(n),1.38,x(n),5.95,"grayline,densely dashed")
     for i,label in ((5,"Sarek"),(10,"R"),(13.5,"STAR")):
         p.text(x(i),6.06,label)
-    for case,d in hh.items():
+    # The database and the portable JSON enumerate executions in different orders.
+    # Fix the drawing order as well as the abscissas so both renderers emit the same plate.
+    for case,d in sorted(hh.items()):
         i=int(case.split("-")[-2])
         k=d["k"]
         u=max(d["uses"]["full"][0])

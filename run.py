@@ -175,6 +175,10 @@ def search_report(run, case, arm, seed, timed, nodes, oracle):
                                                             "tail_replays","tail_updates")}
     if run.get("low_switch_closure"):
         report["early_certificate"] = run["low_switch_closure"]
+    if "native_mip_calls" in run["counts"]:
+        report["subproblems"] = {key:run["counts"].get(key) for key in
+            ("native_mip_calls","native_mip_errors","first_mip_error","callback_recoveries",
+             "native_reserve_failures","waveform_rows","native_mip_replays")}
     if run.get("node_counts") is not None:
         report["node_counts"] = run["node_counts"]
     if run["counts"].get("pre_extension"):

@@ -125,6 +125,12 @@ last transfer layer. Their identities are in `extensions` in the protocol. If a 
 run also reaches the 96-miss stopping condition on either of these keys, `original_stop`
 records the front, elapsed method CPU and HV-AUC carried forward from that point.
 
+The ε-HiGHS report separates outer evaluations from native solver calls and errors
+in `subproblems`. With a 500- or 5,000-node cap, `node_counts` gives the explored
+tree sizes. Each of these two archived sensitivity settings had four inner solver
+errors on STAR 11, 14 and 16. Both reached 10/14 targets, or 8/11 when excluding
+the affected executions. Keep these diagnostics when comparing a fresh solver build.
+
 ### Replicate a specific comparison
 
 | Command or option | Experiment |
