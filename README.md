@@ -16,6 +16,7 @@ evaluation data and tools for two reproducibility tasks.
 ## Recalculate the paper results
 
 Use CPython 3.11 or later with the standard library including `lzma`. Run from the repository root.
+We checked the 36 regenerated files byte for byte on CPython 3.11.9 and 3.14.8.
 
 ```sh
 python -I -S -B verify.py --out results
@@ -33,7 +34,7 @@ the bilingual tables and plots. A failed check exits with a nonzero status.
 | `results/tests.csv` | 224 tests in 26 families. Signs use the direction favoring the proposed method |
 | `results/fronts.csv` | Endpoints at 4,000 and 16,000 evaluations for seven methods and 2,800 case–seed–method trajectories |
 | `results/en/` and `results/zh/` | Original vector figure and table fragments (16 per language) |
-| `results/decision-profiles.pdf` | Per-execution brackets, budget choices and operating-point changes |
+| `results/decision-profiles.pdf` | Per-workload transfer brackets and time-to-target bands for the seven methods |
 | `development.json` and `held.json` | Per-case effects, two independent 36-test families and descriptive cross-budget HV comparisons |
 
 The development panel has 12 cases and 20 paired seeds per method. The held-out search panel

@@ -150,7 +150,8 @@ def response_robustness(power):
         check(sorted(map(len,groups.values()))==[1,6,9] and len(subset)==3,"Power-law diagnostic groups")
         x,y=zip(*z.values(),strict=True)
         results[n]=dict(delta=mean(x),q90=mean(y),wtl=signs(x),q90_wtl=signs(y),
-                       without=(sum(x)-sum(subset))/(len(x)-len(subset)),share=sum(subset)/sum(x),
+                       without=(math.fsum(x)-math.fsum(subset))/(len(x)-len(subset)),
+                       share=math.fsum(subset)/math.fsum(x),
                        by_group={k:mean(u) for k,u in groups.items()})
     return results
 COUPON_RESULT = "bac05fe3a5a10651fb13fe08332573b93603f2863673a656ef524a8d85c261f2"
@@ -2739,7 +2740,6 @@ def audit(data):
 def decision_profiles(e):
     """Portable, vector appendix. Each page is a self-contained stream in the base PDF graphics subset."""
     from math import log1p
-    import zlib
     x=e["extra"]
     t=e["targeted"]
     h=_audit_followups(e)
@@ -2850,8 +2850,9 @@ def decision_profiles(e):
         ident=len(obj)+2
         obj.append((f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 840 600] /Contents {ident} 0 R "
                     "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>").encode())
-        stream=zlib.compress(("\n".join(sheet)+"\n").encode("ascii"))
-        obj.append(f"<< /Length {len(stream)} /Filter /FlateDecode >>\nstream\n".encode()+stream+b"\nendstream")
+        # Plain vector streams also reproduce byte for byte across zlib releases.
+        stream=("\n".join(sheet)+"\n").encode("ascii")
+        obj.append(f"<< /Length {len(stream)} >>\nstream\n".encode()+stream+b"\nendstream")
     buf=bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
     offsets=[]
     for i,payload in enumerate(obj,1):
