@@ -76,6 +76,12 @@ at each endpoint. A null value indicates that the original comparison kept no or
 digest at that endpoint. Floating-point ties, FFTs and integer solver choices can affect
 ordering, prefix area and measured time. Compare these fields separately.
 
+For example, a Windows check of the STAR command above reproduced both endpoint
+hypervolumes and all transfer counts. The greatest strain discrepancy was below
+3 × 10⁻¹⁴ µε. The candidate order differed, changing HV-AUC by +2.87 × 10⁻⁶ at 4K
+and +7.17 × 10⁻⁷ at 16K. The archived observations are the inputs for the published
+tests. Keep outputs from a fresh panel in a separate directory.
+
 ### Rebuild a complete paired panel
 
 `python run.py matrix` prints one JSON argument vector per reproducible numerical job.
@@ -115,7 +121,9 @@ endpoints and budgets. Development uses the independent reference in the protoco
 Held-out aggregation rebuilds each pooled reference from all 70 fresh terminal fronts.
 The single-run output uses the published pool for a direct numerical comparison.
 Two ε-HiGHS trajectories retain the original stopping point before completing the
-last transfer layer. Their identities are in `extensions` in the protocol.
+last transfer layer. Their identities are in `extensions` in the protocol. If a fresh
+run also reaches the 96-miss stopping condition on either of these keys, `original_stop`
+records the front, elapsed method CPU and HV-AUC carried forward from that point.
 
 ### Replicate a specific comparison
 

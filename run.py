@@ -165,8 +165,8 @@ def search_report(run, case, arm, seed, timed, nodes, oracle):
     hist = run["history"]
     check(len(hist) == len({h["candidate"] for h in hist}), "Repeated score")
     check(len(hist) >= 5 and hist[4]["candidate"] == pulse(case,seed)["start"], "Missing common initial point")
-    n = len(CASES[case]["trace"]["compute_ms"])
-    check({r["candidate"] for r in hist[:4]}=={loc+":"+x*n for loc in ("interior","edge") for x in "AB"},
+    tasks = len(CASES[case]["trace"]["compute_ms"])
+    check({r["candidate"] for r in hist[:4]}=={loc+":"+x*tasks for loc in ("interior","edge") for x in "AB"},
           "Missing common anchors")
     report = dict(termination=run["termination"], nfe=len(hist), points=[], method_cpu_s=run["cpu_ns"]/1e9)
     if run.get("counts",{}).get("v3"):
@@ -178,7 +178,15 @@ def search_report(run, case, arm, seed, timed, nodes, oracle):
     if run.get("node_counts") is not None:
         report["node_counts"] = run["node_counts"]
     if run["counts"].get("pre_extension"):
-        report["original_stop"] = run["counts"]["pre_extension"]
+        boundary = run["counts"]["pre_extension"]
+        stop = boundary["nfe"]
+        check(arm=="epsilon-highs" and seed in PLAN["extensions"].get(case,()) and nodes==48
+              and not timed and boundary["stalled"]==96 and boundary["cap"]==CASES[case]["cap"]
+              and 4000<stop<len(hist) and hist[stop-1]["cpu_ns"]<=boundary["cpu_ns"]<run["cpu_ns"],
+              "Invalid final-layer stopping record")
+        original = measures(case,hist[:stop])
+        carried = (stop*original["hv_auc"] + (LIMIT-stop)*original["hv"])/LIMIT
+        report["original_stop"] = dict(boundary,point=original,carried_auc=carried)
     if timed:
         cpu = [h["cpu_ns"] for h in hist]
         for t in (10,30):
@@ -197,10 +205,14 @@ def search_report(run, case, arm, seed, timed, nodes, oracle):
     from time import process_time_ns
     start = process_time_ns()
     error, replay = 0., {}
-    for point in report["points"]:
+    checkpoints = list(report["points"])
+    if "original_stop" in report:
+        checkpoints.append(report["original_stop"]["point"])
+    for point in checkpoints:
         for k,value,tag in point["front"]:
             layout,bits = tag.split(":")
-            check(len(bits)==n and k==sum(ch!=bits[j-1] for j,ch in enumerate(bits)), "Transfer count differs")
+            check(layout in ("interior","edge") and set(bits)<=set("AB") and len(bits)==tasks
+                  and k==sum(ch!=bits[j-1] for j,ch in enumerate(bits)), "Invalid frontier assignment or transfer count")
             if tag not in replay:
                 replay[tag] = oracle((layout,*map("AB".index,bits)))
             error = max(error,abs(replay[tag]-value))
