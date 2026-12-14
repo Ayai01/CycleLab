@@ -1,0 +1,6 @@
+numpy==2.4.4
+scipy==1.17.1
+pymoo==0.6.2
+cmaes @ https://codeload.github.com/CyberAgentAILab/cmaes/zip/7094e5e533d9d554eb8ba06d794eb3e91900c52d
+pyscipopt==6.3.0
+ortools==9.15.6755

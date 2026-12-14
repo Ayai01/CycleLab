@@ -1,0 +1,644 @@
+{
+  "hpc-intrepid-2009-56": {
+    "attribution": "SC20 HPC Workload Analysis Dataset, intrepid, 2009",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Intrepid/2009/job_trace.csv",
+    "offset": 0,
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "hpc-intrepid-2010-64": {
+    "attribution": "SC20 HPC Workload Analysis Dataset, intrepid, 2010",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Intrepid/2010/job_trace.csv",
+    "offset": 0,
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "hpc-mira-2014-48": {
+    "attribution": "SC20 HPC Workload Analysis Dataset, mira, 2014",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Mira/2014/job_trace.csv",
+    "offset": 0,
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "hpc-mira-2015-56": {
+    "attribution": "SC20 HPC Workload Analysis Dataset, mira, 2015",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Mira/2015/job_trace.csv",
+    "offset": 0,
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-germline-fresh-01-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_germline/sarek_germline_w1_t09.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w1_t09.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_germline/sarek_germline_w1_t09.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-germline-fresh-02-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_germline/sarek_germline_w2_t09.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w2_t09.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_germline/sarek_germline_w2_t09.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-germline-fresh-03-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_germline/sarek_germline_w3_t09.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w3_t09.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_germline/sarek_germline_w3_t09.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-germline-fresh-04-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_germline/sarek_germline_w4_t09.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w4_t09.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_germline/sarek_germline_w4_t09.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-germline-fresh-05-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_germline/sarek_germline_w5_t09.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w5_t09.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_germline/sarek_germline_w5_t09.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-rasflow-fresh-10-48": {
+    "attribution": "WfCommons WfInstances, snakemake/RASflow/RASflow-snakemake-n051.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/RASflow/RASflow-snakemake-n051.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/RASflow/RASflow-snakemake-n051.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-sarek-germline-w1-t02-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_germline/sarek_germline_w1_t02.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w1_t02.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_germline/sarek_germline_w1_t02.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-sarek-germline-w2-t03-64": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_germline/sarek_germline_w2_t03.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w2_t03.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_germline/sarek_germline_w2_t03.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-sarek-somatic-w1-t02-56": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_somatic/sarek_somatic_w1_t02.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w1_t02.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_somatic/sarek_somatic_w1_t02.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-sarek-somatic-w2-t03-64": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_somatic/sarek_somatic_w2_t03.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w2_t03.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_somatic/sarek_somatic_w2_t03.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-scale-ext-germline-w2-96": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w2_t06.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/nextflow/ro-crate/sarek_germline/sarek_germline_w2_t06.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-germline-w3-96": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w3_t04.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/nextflow/ro-crate/sarek_germline/sarek_germline_w3_t04.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-germline-w4-128": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w4_t05.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/nextflow/ro-crate/sarek_germline/sarek_germline_w4_t05.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-germline-w5-192": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "nextflow/ro-crate/sarek_germline/sarek_germline_w5_t06.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/nextflow/ro-crate/sarek_germline/sarek_germline_w5_t06.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-somatic-w3-96": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w3_t04.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/nextflow/ro-crate/sarek_somatic/sarek_somatic_w3_t04.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-somatic-w4-128": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w4_t05.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/nextflow/ro-crate/sarek_somatic/sarek_somatic_w4_t05.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-somatic-w5-192": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w5_t06.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/nextflow/ro-crate/sarek_somatic/sarek_somatic_w5_t06.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-star-128": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_16sample_trim_pca_2contrast_additive.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_16sample_trim_pca_2contrast_additive.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-star-192": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_24sample_trim_pca_1contrast_additive.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_24sample_trim_pca_1contrast_additive.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-star-96": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_12sample_trim_pca_2contrast_additive.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_12sample_trim_pca_2contrast_additive.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-varlociraptor-128": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "snakemake/varlociraptor/varlociraptor_disco_1pct_64scatter.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/snakemake/varlociraptor/varlociraptor_disco_1pct_64scatter.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-ext-varlociraptor-192": {
+    "attribution": "WfCommons WfInstances",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://github.com/wfcommons/WfInstances/blob/8089068de0c8b42b547e61bc2185b527ce21ff65/LICENSE",
+    "member": "snakemake/varlociraptor/varlociraptor_disco_1pct_96scatter.json",
+    "offset": 0,
+    "projection": {
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/8089068de0c8b42b547e61bc2185b527ce21ff65/snakemake/varlociraptor/varlociraptor_disco_1pct_96scatter.json",
+    "version": "8089068de0c8b42b547e61bc2185b527ce21ff65"
+  },
+  "wf-scale-stress-intrepid-2009-96": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Intrepid/2009/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-intrepid-2010-128": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Intrepid/2010/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-intrepid-2011-192": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Intrepid/2011/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-intrepid-2012-96": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Intrepid/2012/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-intrepid-2013-192": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Intrepid/2013/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-mira-2014-128": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Mira/2014/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-mira-2015-192": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Mira/2015/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-mira-2016-96": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Mira/2016/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-mira-2017-128": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Mira/2017/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-scale-stress-mira-2018-192": {
+    "attribution": "SC20 HPC Workload Analysis Dataset v3",
+    "format": "sc20-hpc-csv",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "member": "sc20_hpc_workload_dataset/Mira/2018/job_trace.csv",
+    "offset": 1024,
+    "projection": {
+      "companion_ratio": 0.5,
+      "compute_ticks_per_task": 5,
+      "dt_ms": 0.25,
+      "guard_ticks_per_task": 4,
+      "window_ticks_per_task": 10
+    },
+    "url": "https://zenodo.org/records/3959499",
+    "version": "v3"
+  },
+  "wf-snakemake-rna-12sample-notrim-48": {
+    "attribution": "WfCommons WfInstances, snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_12sample_notrim_nopca_1contrast_additive.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_12sample_notrim_nopca_1contrast_additive.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_12sample_notrim_nopca_1contrast_additive.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-snakemake-rna-12sample-trim-56": {
+    "attribution": "WfCommons WfInstances, snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_12sample_trim_pca_1contrast_additive.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_12sample_trim_pca_1contrast_additive.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_12sample_trim_pca_1contrast_additive.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-somatic-fresh-06-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_somatic/sarek_somatic_w1_t05.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w1_t05.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_somatic/sarek_somatic_w1_t05.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-somatic-fresh-07-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_somatic/sarek_somatic_w2_t05.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w2_t05.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_somatic/sarek_somatic_w2_t05.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-somatic-fresh-08-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_somatic/sarek_somatic_w3_t05.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w3_t05.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_somatic/sarek_somatic_w3_t05.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-somatic-fresh-09-48": {
+    "attribution": "WfCommons WfInstances, nextflow/ro-crate/sarek_somatic/sarek_somatic_w4_t04.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "nextflow/ro-crate/sarek_somatic/sarek_somatic_w4_t04.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/nextflow/ro-crate/sarek_somatic/sarek_somatic_w4_t04.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-star-fresh-11-48": {
+    "attribution": "WfCommons WfInstances, snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_notrim_nopca_1contrast_default.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_notrim_nopca_1contrast_default.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_notrim_nopca_1contrast_default.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-star-fresh-12-48": {
+    "attribution": "WfCommons WfInstances, snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_notrim_pca_1contrast_default.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_notrim_pca_1contrast_default.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_notrim_pca_1contrast_default.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-star-fresh-13-48": {
+    "attribution": "WfCommons WfInstances, snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_nopca_1contrast_default.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_nopca_1contrast_default.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_nopca_1contrast_default.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-star-fresh-14-48": {
+    "attribution": "WfCommons WfInstances, snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_1contrast_default.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_1contrast_default.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_1contrast_default.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-star-fresh-15-48": {
+    "attribution": "WfCommons WfInstances, snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_2contrast_additive.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_2contrast_additive.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_2contrast_additive.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-star-fresh-16-48": {
+    "attribution": "WfCommons WfInstances, snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_3contrast_additive.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_3contrast_additive.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/rna-seq-star-deseq2/rna-seq-star-deseq2_8sample_trim_pca_3contrast_additive.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-varlociraptor-16scatter-64": {
+    "attribution": "WfCommons WfInstances, snakemake/varlociraptor/varlociraptor_disco_1pct_16scatter.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/varlociraptor/varlociraptor_disco_1pct_16scatter.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/varlociraptor/varlociraptor_disco_1pct_16scatter.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  },
+  "wf-varlociraptor-2scatter-48": {
+    "attribution": "WfCommons WfInstances, snakemake/varlociraptor/varlociraptor_disco_1pct_2scatter.json",
+    "format": "wfcommons",
+    "license": "LGPL-3.0",
+    "license_url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/LICENSE",
+    "member": "snakemake/varlociraptor/varlociraptor_disco_1pct_2scatter.json",
+    "offset": 0,
+    "url": "https://raw.githubusercontent.com/wfcommons/WfInstances/cc98352dbab15b87d0968e3a4e1b7742b60f0ca1/snakemake/varlociraptor/varlociraptor_disco_1pct_2scatter.json",
+    "version": "cc98352dbab15b87d0968e3a4e1b7742b60f0ca1"
+  }
+}
