@@ -14,7 +14,7 @@ for key in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS", "BLIS_
     os.environ[key] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from verify import load, verify_files
-from analysis import METHODS, SWITCHES, check
+from analysis import METHODS, SWITCHES, _ordered_solids, check
 from cyclelab.benchmark import _matrix_start, _matrix_seed, _tvlsi_thermal_profile, _work_grid_trial
 
 CASES = load("benchmarks/calendars.json")
@@ -33,6 +33,18 @@ CLOCK_LIMIT = 100_000
 @lru_cache(maxsize=1)
 def observations():
     return load("evaluation/observations.json.xz")
+
+
+@lru_cache(maxsize=1)
+def trajectories():
+    return load("evaluation/trajectories.json.xz")
+
+
+def peak_postcheck(case, seed):
+    """Original strain nominees available for the reverse temperature check."""
+    controls = ("full", "anytime-pareto-local-search")
+    trials = trajectories()[case]
+    return [tag for key in controls for tag in trials[key][seed-7101]["reverse"]]
 
 
 def pulse(case, seed):
@@ -150,7 +162,7 @@ def compare_front(result, case, arm, seed, index):
     delta = max(abs(left[k]-right[k]) for k in left.keys() & right.keys())
     info = dict(extra_counts=sorted(left.keys()-right.keys()), missing_counts=sorted(right.keys()-left.keys()),
                 max_common_abs_ue=delta)
-    reference = load("evaluation/trajectories.json.xz")[case][arm][seed-7101]
+    reference = trajectories()[case][arm][seed-7101]
     expected = reference["order"][index]
     info["same_candidate_order"] = expected == result["order_sha256"] if expected else None
     info["archived_method_cpu_s"] = reference["cpu_ns"][index]/1e9
@@ -225,16 +237,15 @@ def search_report(run, case, arm, seed, timed, nodes, oracle):
     return report
 
 
+def swing_scale(case):
+    return PLAN["thermal"][case]["swing"]["scale"] if case in PLAN["thermal"] else 6.
+
+
 def profiles(p, load_name):
     """The transfer pulse keeps its energy. Scale the service power and frame independently."""
-    tag = "nominal-cap" if load_name == "nominal" else "scaled-cap"
-    if load_name == "nominal":
-        scale = 1.
-    elif p["case"] in PLAN["thermal"]:
-        scale = PLAN["thermal"][p["case"]]["swing"]["scale"]
-    else:
-        scale = 6.
-    return _tvlsi_thermal_profile(p | {"arm": tag}, power_scale=scale)
+    nominal = load_name == "nominal"
+    return _tvlsi_thermal_profile(p | {"arm": "nominal-cap" if nominal else "scaled-cap"},
+                                  power_scale=1. if nominal else swing_scale(p["case"]))
 
 
 def solid(p, candidate, grid, nominal):
@@ -273,7 +284,10 @@ def solid(p, candidate, grid, nominal):
         last = fields[1::2,:,0].reshape(len(power),8,5)
         maps = np.asarray(PORTS["strain_map_per_port"])
         free = next(j for j,t in enumerate(PORTS["boundaries"]) if list(t)==[0.,0.])
-        trace = np.concatenate((last[-1:],last)) @ maps[free] * 1e6
+        from cyclelab.benchmark import _attribute_volume
+        theta = np.concatenate((last[-1:],last))
+        report["attribution"] = _attribute_volume(thermal,ports,theta,maps,free,component["endpoints"][1],local,dx)
+        trace = theta @ maps[free] * 1e6
         delta = eps[:-1] - trace[:-1]
         robust = fields[:,:,0].reshape(-1,8,5) @ maps.T
         report["reduced"] = dict(peak_K=thermal.sink_K+float(peak[0]),
@@ -320,6 +334,13 @@ def volume_cases():
     return result
 
 
+def resolution_plan(case, partition):
+    """Use the original schedule and high-swing load on exactly one refined grid."""
+    row = observations()["checks"]["review"]["mesh"]["rows"].get(partition)
+    check(row and row["case"] == case, "Choose a registered refinement for this case")
+    return dict(source=partition[1:], grid=row["grid"], candidate=row["candidate"], scale=swing_scale(case))
+
+
 def material(p, candidate, phase):
     grids = next(iter(PLAN["thermal"].values()))["swing"]["grid"]
     if phase=="joint":
@@ -363,6 +384,7 @@ def campaigns():
         panel = cfg["panel"]
         for seed in range(cfg["seeds"][0], cfg["seeds"][1]+1):
             if panel in MATRIX:
+                yield ["peak", case, "--seed", str(seed)]
                 for arm in METHODS:
                     yield ["search", case, "--seed", str(seed), "--arm", arm]
                 if panel == "development" and seed <= 7110:
@@ -406,16 +428,9 @@ def campaigns():
                         yield ["joint",case,"--part",str(part)]
                     for candidate in setup["nominees"]:
                         yield ["joint",case,"--candidate",candidate]
-    seen = set()
     evidence = observations()
-    for case, tags in evidence["extra"]["interior"].items():
-        for tag in tags:
-            for state in ("nominal","swing"):
-                seen.add((case,state,"time-fine","interior:"+tag.split(":")[1]))
-    for case, results in evidence["extra"]["transport"]["records"].items():
-        for point in results["points"]:
-            for state in ("nominal","swing"):
-                seen.add((case,state,"time-fine",point["tag"]))
+    seen = {(case, state, "time-fine", tag) for case, tag, _, _ in _ordered_solids(evidence["extra"])
+            for state in ("nominal","swing")}
     for key, record in evidence["inputs"]["physical_pairs"].items():
         case = key.partition("/")[0]
         load_name = "swing" if record["period_ms"] == 640 else "nominal"
@@ -430,14 +445,27 @@ def campaigns():
             seen.add((case,"swing","time-fine",tag))
     for case,load_name,grid,tag in sorted(seen):
         yield ["solid",case,"--load",load_name,"--candidate",tag,"--grid",grid]
+    for key, row in sorted(evidence["checks"]["review"]["mesh"]["rows"].items()):
+        yield ["resolution", row["case"], "--partition", key]
 
 
 def evaluate(a):
     import gc
     from time import process_time_ns
-    from cyclelab.opt.search import PhysicalOracle, rank_work_neighbors, screen_thermal_affine
+    from cyclelab.opt.search import PhysicalOracle, rank_work_neighbors
     p = pulse(a.case,a.seed) | {"seed": a.seed}
     row = CASES[a.case]
+    if a.op == "peak":
+        from cyclelab.benchmark import _independent_peak_search
+        check(row["panel"] in MATRIX,"Peak comparison needs a development or held-out calendar")
+        post=peak_postcheck(a.case,a.seed)
+        return _independent_peak_search(p|dict(work_plan=dict(postcheck=post)),progress)
+    if a.op == "resolution":
+        from cyclelab.benchmark import _check_volume_grid
+        check(a.seed == 7101 and a.load == "swing" and a.candidate is None and a.grid is None,
+              "The refinement partition fixes the assignment, seed, load and grid")
+        plan = resolution_plan(a.case, a.partition)
+        return _check_volume_grid(p | {"work_plan":plan}, progress)
     if a.op == "perturb":
         check(row["panel"] == "held","Sensitivity needs the fixed held-out front union")
         return perturb(p)
@@ -501,9 +529,10 @@ def evaluate(a):
     if a.op=="scale":
         raw = cycleopt(fresh(),p,a.arm)
         hist = raw["history"]
+        cpu = [r["cpu_ns"] for r in hist]
         runs = []
         for t in (15,30):
-            n = bisect_right([r["cpu_ns"] for r in hist],t*10**9)
+            n = bisect_right(cpu,t*10**9)
             check(n>0, "No score before the cutoff")
             winner = min(hist[:n],key=lambda r:r["strain_ue"])
             runs.append(dict(seconds=t,nfe=n,strain_ue=winner["strain_ue"],candidate=winner["candidate"]))
@@ -537,9 +566,9 @@ def evaluate(a):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("op", choices=("list","matrix","coupon","patch","search","timed","scale","proof",
+    parser.add_argument("op", choices=("list","matrix","coupon","patch","search","peak","timed","scale","proof",
                                       "exclude","screen","solid","pool","material","nonlinear","sample",
-                                      "single-rate","joint","constants","perturb"))
+                                      "single-rate","joint","constants","perturb","resolution"))
     parser.add_argument("case",nargs="?",choices=sorted(CASES))
     parser.add_argument("--seed",type=int,default=7101)
     parser.add_argument("--arm",default="full")
@@ -550,8 +579,10 @@ def main():
     parser.add_argument("--part",type=int,choices=range(4))
     parser.add_argument("--candidate")
     parser.add_argument("--load",choices=("nominal","swing"),default="swing")
-    parser.add_argument("--grid",choices=tuple(MODEL["solid_grids"]),default="time-fine")
+    parser.add_argument("--grid",choices=tuple(MODEL["solid_grids"]))
     a = parser.parse_args()
+    if a.op != "resolution" and a.grid is None:
+        a.grid = "time-fine"
     verify_files()
     if a.op=="list":
         for name,row in CASES.items():

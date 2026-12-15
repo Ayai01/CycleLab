@@ -244,6 +244,8 @@ def _four_layer_interval(basis, pool, limit):
 def _switch_choices(n, start, count, size):
     """Lexicographic blocks of all count-subsets of a consecutive n-edge half."""
     from itertools import combinations, islice
+    if not 0 <= count <= n or size <= 0:
+        raise ValueError("Invalid switch partition or block size")
     if not count:
         yield np.empty((1,0),dtype=np.int16)
         return
@@ -392,8 +394,13 @@ def _bracket_one(basis,oracle,plan,progress):
     from math import comb,ceil
     from hashlib import sha256
 
-    tested=_partition_check()
     n,k,layout=48,plan["k"],plan["layout"]
+    # The short half must fit the rank table in a single block. Larger layers
+    # stay open at preflight. Reject unsupported calls before drawing any rows.
+    short_limit=50_000
+    if type(k) is not int or k not in (6,8,10) or comb(n//2,k//2)>short_limit:
+        raise ValueError("Unsupported exclusion layer for a 48-edge split")
+    tested=_partition_check()
     target=plan["target"]+1.e-6
     # A discarded pair has a downward-rounded witness strictly above target + numerical guard.
     limit=ceil((target+1.e-7)*1.e8)
@@ -435,7 +442,7 @@ def _bracket_one(basis,oracle,plan,progress):
             before=stats["excluded"]
             bmin=_switch_floor(steps[:,i1:i1+24],b1,h)
             # Generate every short half only once. The worst case has C(24,5) rows.
-            small,=list(_switch_choices(24,i0,m,50000))
+            small=next(_switch_choices(24,i0,m,short_limit))
             sa=_switch_sum(steps,b0,small)
             if (len(small)!=na or not np.array_equal(sa.min(axis=0),_switch_floor(steps[:,i0:i0+24],b0,m))):
                 raise ArithmeticError("Half price changed after enumeration")

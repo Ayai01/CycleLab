@@ -1,6 +1,5 @@
 from fractions import Fraction
 from math import comb, gcd, inf, nextafter
-from operator import index
 import numpy as np
 _RESTART_TRIALS = 16
 _BOUND_PADDING_UE = 1e-6
@@ -226,105 +225,9 @@ def _row_arcs(row, n):
     return initial, edges, (0, up[0], down[0], 0)
 
 
-def _layer_domain(row, n, cap, fixed, values, allowed_arcs):
-    n, cap, fixed, values = map(index, (n, cap, fixed, values))
-    if not 1 <= n <= 64 or cap < 0 or not 0 <= values <= fixed < 1 << n or values & ~fixed:
-        raise ValueError("Invalid cyclic layer domain or pinned task bits")
-    if len(row) != 3*n+1:
-        raise ValueError("Expected an integer row in (1, x, up, down) order")
-    coefficients = tuple(map(index, row))
-    arcs = None
-    if allowed_arcs is not None:
-        if len(allowed_arcs) != n:
-            raise ValueError("Expected an allowed-arc mask at each task, starting at the seam")
-        arcs = tuple(map(index, allowed_arcs))
-        if any(not 0 <= mask <= 15 for mask in arcs):
-            raise ValueError("An allowed-arc mask has bits outside the four directed arcs")
-    return coefficients, n, min(n, cap), fixed, values, arcs
-
-
 def _layer_choices(n, fixed, values):
     return [(int(bool(values & slot)),) if fixed & slot else (0, 1)
             for slot in (1 << (n-1-task) for task in range(n))]
-
-
-def _price_restricted_layers(row, n, cap, fixed, values, arcs, center, radius, minimum, layers):
-    initial, costs, seam = _row_arcs(row, n)
-    choices = _layer_choices(n, fixed, values)
-    reference = None if center is None else tuple((center >> (n-1-task)) & 1 for task in range(n))
-    for first in choices[0]:
-        distance = int(reference is not None and first != reference[0])
-        if distance > radius or distance+n-1 < minimum:
-            continue
-        states = {(first, 0, distance): (initial[first], first)}
-        for task, edge in enumerate(costs, 1):
-            following = {}
-            for (previous, used, count), (cost, mask) in states.items():
-                for chip in choices[task]:
-                    arc = 2*previous+chip
-                    switches = used+(previous != chip)
-                    if not arcs[task] & (1 << arc) or switches+(chip != first) > cap:
-                        continue
-                    distance = count+(reference is not None and chip != reference[task])
-                    if distance > radius or distance+n-1-task < minimum:
-                        continue
-                    key = chip, switches, distance
-                    candidate = cost+edge[arc], (mask << 1)|chip
-                    previous_best = following.get(key)
-                    if previous_best is None or candidate < previous_best:
-                        following[key] = candidate
-            states = following
-            if not states:
-                break
-        for (last, used, _), (cost, mask) in states.items():
-            switches = used+(last != first)
-            wrap = 2*last+first
-            if switches <= cap and arcs[0] & (1 << wrap):
-                key = first, switches
-                candidate = cost+seam[wrap], mask
-                previous_best = layers[key]
-                if previous_best is None or candidate < previous_best:
-                    layers[key] = candidate
-
-
-def price_switch_layers(row, n, cap, *, fixed=0, values=0, first=None, allowed_arcs=None,
-                        center=None, radius=None, min_hamming=1):
-    """Exact prices by (first chip, cyclic switches), with None for empty layers.
-
-    Masks put task zero at the high bit. At task i, allowed_arcs[i] uses bit
-    2*previous+chip, with i=0 denoting the cyclic seam. A supplied center and
-    radius restrict the path to min_hamming <= Hamming distance <= radius.
-    """
-    row, n, cap, fixed, values, arcs = _layer_domain(row, n, cap, fixed, values, allowed_arcs)
-    if first is not None:
-        first = index(first)
-        if first not in (0, 1):
-            raise ValueError("The first chip must be A (0) or B (1)")
-    if (center is None) != (radius is None):
-        raise ValueError("Specify both a Hamming center and a radius")
-    if center is None:
-        maximum, minimum = 0, 0
-    else:
-        center, maximum, minimum = map(index, (center, radius, min_hamming))
-        if not 0 <= center < 1 << n or maximum < 0 or minimum < 0:
-            raise ValueError("Invalid Hamming center or distance limits")
-        maximum = min(n, maximum)
-    starts = (0, 1) if first is None else (first,)
-    layers = {(chip, switches): None for chip in starts for switches in range(0, cap+1, 2)}
-    if minimum > maximum:
-        return layers
-    if first is not None:
-        high = 1 << (n-1)
-        if fixed & high and bool(values & high) != first:
-            return layers
-        fixed |= high
-        values |= first*high
-    if arcs is None and center is None:
-        _price_fixed(row, n, cap, fixed, values, layer_prices=layers)
-    else:
-        _price_restricted_layers(row, n, cap, fixed, values, arcs if arcs is not None else (15,)*n,
-                                 center, maximum, minimum, layers)
-    return layers
 
 
 def _relaxed_master(rows, features, seconds):

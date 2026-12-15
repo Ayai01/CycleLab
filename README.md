@@ -16,7 +16,8 @@ evaluation data and tools for two reproducibility tasks.
 ## Recalculate the paper results
 
 Use CPython 3.11 or later with the standard library including `lzma`. Run from the repository root.
-We checked the 36 regenerated files byte for byte on CPython 3.11.9 and 3.14.8.
+The v6.3 verifier checks 400 peak-temperature searches, 538 matched solid replays
+and 18 mesh refinements using stored observations. Fresh runs are described below.
 
 ```sh
 python -I -S -B verify.py --out results
@@ -31,9 +32,9 @@ the bilingual tables and plots. A failed check exits with a nonzero status.
 | Output | Interpretation |
 |---|---|
 | `results/numbers.json` | Numerical fields in the article, keyed by quantity |
-| `results/tests.csv` | 224 tests in 26 families. Signs use the direction favoring the proposed method |
+| `results/tests.csv` | 224 tests in 26 families plus 8 paired peak-temperature contrasts in 2 families. Positive effects favor the named strain method for peak comparisons and the proposed method otherwise |
 | `results/fronts.csv` | Endpoints at 4,000 and 16,000 evaluations for seven methods and 2,800 case–seed–method trajectories |
-| `results/en/` and `results/zh/` | Original vector figure and table fragments (16 per language) |
+| `results/en/` and `results/zh/` | Vector figure and table fragments (20 per language) |
 | `results/decision-profiles.pdf` | Per-workload transfer brackets and time-to-target bands for the seven methods |
 | `development.json` and `held.json` | Per-case effects, two independent 36-test families and descriptive cross-budget HV comparisons |
 
@@ -142,6 +143,8 @@ the affected executions. Keep these diagnostics when comparing a fresh solver bu
 | `scale` | CycleOpt, branch-only, SCIP, CP-SAT and independent feature removals at 15/30 s |
 | `proof` and `exclude` | Bound construction and lower-count exclusions. Combine all registered partitions of a case |
 | `screen` and `joint` | Coarse thermal selection, six-grid replay and the disjoint joint-search partitions |
+| `peak` | Independent temperature-only search with mechanical replay of the nominated designs |
+| `resolution` | One of 18 paired spatial or temporal refinements on nine fixed assignments |
 | `pool`, `material`, `nonlinear` | Same-pool nominations and the frozen reference/nominee schedules under linear and power-law response |
 | `sample`, `single-rate`, `constants`, `perturb` | Ranking, rate, material-parameter and model sensitivities |
 | `patch` and `solid` | Local response factors and independent volume replays, including paired reduced histories on the fine time grid |
@@ -155,7 +158,19 @@ python run.py proof wf-star-fresh-16-48
 python run.py exclude wf-star-fresh-16-48 --partition i6
 python run.py exclude wf-star-fresh-16-48 --partition e6
 python run.py pool wf-star-fresh-16-48
+python run.py peak wf-star-fresh-16-48 --seed 7101
+python run.py resolution wf-star-fresh-16-48 --partition hs08
 ```
+
+The peak-temperature search saves the 4K and 16K frontiers before evaluating strain.
+The reverse check uses the stored strain nominees for CyclePareto and Anytime PLS.
+The development data identify nominees at 16K only. The held-out data identify both budgets.
+
+The time-fine `solid` replay returns all eight combinations of temperature, slip and
+opening inputs. The matched comparison uses 242 designs and 27 additional interior
+assignments under two loads. The `resolution` command keeps the original high-swing
+assignment fixed. Prefix `h` refines space (0.34 mm). Prefix `t` refines time (0.125 ms).
+The `hs08` run also checks uniform expansion and 192 directed interval edits.
 
 The high-swing work comparison on 16 executions uses the interior AABB assignment
 as reference and 4-to-8 integration substeps. The front-based decision study has

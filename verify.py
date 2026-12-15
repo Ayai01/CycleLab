@@ -94,6 +94,10 @@ def export(folder, evidence, values, blocks, profiles):
                 data = list(row["case_effects"].values())
                 writer.writerow([family, row["baseline"], row["metric"], row.get("nfe", ""),
                                  row["mean"], row["holm_p"], len(data), row["wins"], row["ties"], row["losses"]])
+        for panel, tests in evidence["checks"]["temperature"]["tests"].items():
+            for row in tests:
+                writer.writerow(["peak-" + panel, row["baseline"], "peak_minus_strain_ue", row["budget"],
+                                 row["mean"], row["holm_p"], len(row["case_effects"]), *row["wtl"]])
     with (folder / "fronts.csv").open("w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["panel", "case", "method", "seed", "nfe", "transfers", "strain_ue"])
@@ -115,7 +119,8 @@ def main():
     values, plates, profiles = compare(e)
     if args.out:
         export(args.out, e, values, plates, profiles)
-    print(f"Verified {sum(map(len, e['families'].values()))} tests in {len(e['families'])} families, "
+    families = [*e["families"].values(), *e["checks"]["temperature"]["tests"].values()]
+    print(f"Verified {sum(map(len, families))} tests in {len(families)} families, "
           f"{len(values)} numerical fields and {len(plates['en'])} plates per language.")
     for key, label in (("two-budget", "Development"), ("execution", "Held-out")):
         tests = e["families"][key]

@@ -407,5 +407,6 @@ def independent_solder_waveforms(thermal, experiment, material, patch_response):
     if not np.isfinite(strain).all():
         raise ArithmeticError("The independent global displacement produced nonfinite solder strain")
     return {"corners": names, "strain_ue": strain, "joint_rise_K": ports[:, :, 1], "interface_opening_um": local[:, :, 2],
+            "probe_K": ports, "motion_um": local,
             "solid_elements": len(centers), "free_dof": len(free), "elastic_residual": residual,
             "joint_young_MPa": modulus}

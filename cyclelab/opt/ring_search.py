@@ -2822,16 +2822,8 @@ def _pareto_start(oracle, start, budget, *, prefix=False, audit_route=False, fas
                            audit_port_transform=audit_port_transform, seconds=seconds, cpu_probe=cpu_probe)
     ledger.audit_route = audit_route
     ledger.clock_sample = clock_sample
-    if prefix:
-        _install_prefix(ledger, fast_reduce=fast_reduce)
-    elif projected or contiguous or time_block:
-        _install_fft_waveform(ledger, projected=projected, time_block=time_block)
-    elif witness_mode is not None:
-        from cyclelab.opt.streamed import shortlisted_peak_replay
-
-        clock = process_time_ns()
-        ledger.witness_replay = shortlisted_peak_replay(ledger.oracle, witness_mode)
-        ledger.prepare_cpu_since(clock)
+    if prefix or projected or contiguous or time_block or witness_mode is not None:
+        raise ValueError("Unregistered scoring backend")
     ledger.install_selective_witness()
     ledger.install_port_transform()
     if short_pulse_replay:
@@ -2867,37 +2859,6 @@ def _pareto_start(oracle, start, budget, *, prefix=False, audit_route=False, fas
     if ledger.late_bank:
         ledger.prepare()
     return ledger
-
-
-def _install_prefix(ledger, *, fast_reduce=False):
-    from cyclelab.opt.streamed import prefix_peak_replay
-
-    clock = process_time_ns()
-    ledger.scan_replay = prefix_peak_replay(ledger.oracle, fast_reduce=True) if fast_reduce else prefix_peak_replay(ledger.oracle)
-    ledger.prefix_enabled = True
-    ledger.peak_replay = None
-    ledger.prepare_cpu_since(clock)
-
-
-def _install_fft_waveform(ledger, *, projected, time_block):
-    clock = process_time_ns()
-    if time_block:
-        from cyclelab.opt.streamed import time_block_peak_replay
-
-        ledger.scan_replay = time_block_peak_replay(ledger.oracle)
-        ledger.fft_variant = "time_block"
-    elif projected:
-        from cyclelab.opt.streamed import projected_peak_replay
-
-        ledger.scan_replay = projected_peak_replay(ledger.oracle)
-        ledger.fft_variant = "projection"
-    else:
-        from cyclelab.opt.streamed import contiguous_peak_replay
-
-        ledger.scan_replay = contiguous_peak_replay(ledger.oracle)
-        ledger.fft_variant = "contiguous"
-    ledger.peak_replay = None
-    ledger.prepare_cpu_since(clock)
 
 
 def _sample_two_switch_lower(ledger, domains, work):
@@ -4399,201 +4360,6 @@ def _packed_cyclic_vectors(masks, n, *, scratch=None):
     return out.T
 
 
-def _cyclic_affine_paths(rows, n, cap):
-    """Batch integer ring pricing. Return (cost, high-bit-first mask) for both starts and every even k."""
-    if not (2<=cap<=n<=64 and cap%2==0 and rows.dtype==np.int64 and rows.shape[1]==3*n+1):
-        raise ValueError("Expected integral short-ring affine rows and an even cap")
-    if not (np.all(rows>-(1<<50)) and np.all(rows<(1<<50))):
-        raise OverflowError("Cyclic pricing coefficient outside int64 accumulation range")
-    # With two chips the start and transition parity uniquely identify the current chip.
-    current = ((np.arange(cap+1)[None,:]^np.arange(2)[:,None])&1).astype(bool)[:,:,None]
-    cost = np.full((2,cap+1,len(rows)),1<<60,dtype=np.int64)
-    paths = np.zeros_like(cost,dtype=np.uint64)
-    cost[:,0] = rows[:,0]
-    cost[1,0] += rows[:,1]
-    paths[1,0] = 1
-    for i in range(1,n):
-        cross = cost[:,:-1]+np.where(current[:,1:],rows[:,1+n+i],rows[:,1+2*n+i])
-        take = (cross < cost[:,1:]) | ((cross == cost[:,1:]) & (paths[:,:-1] < paths[:,1:]))
-        cost[:,1:] = np.where(take,cross,cost[:,1:])
-        paths[:,1:] = np.where(take,paths[:,:-1],paths[:,1:])
-        cost += np.where(current,rows[:,1+i],0)
-        paths <<= 1
-        paths |= current
-    best,masks = cost[:,::2].copy(),paths[:,::2].copy()
-    # A path with an odd number of transitions must also pay for the closing edge.
-    closed = cost[:,1::2]+np.where(current[:,:1],rows[:,1+n],rows[:,1+2*n])
-    take = (closed<best[:,1:]) | ((closed==best[:,1:]) & (paths[:,1::2]<masks[:,1:]))
-    best[:,1:] = np.where(take,closed,best[:,1:])
-    masks[:,1:] = np.where(take,paths[:,1::2],masks[:,1:])
-    return best,masks
-
-
-def _envelope_paths(rows,n,cap,origin,width=8):
-    """Bounded-width DP over a cyclic binary string. Unassigned tasks keep the start chip."""
-    # The entry V[first,t] excludes the temporary return edge into the
-    # unassigned suffix. The parity of t determines the current chip.
-    first = np.arange(2)[:,None,None,None]
-    odd = (np.arange(cap+1)[None,:,None,None]&1).astype(bool)
-    chip = first ^ odd
-    values = np.full((2,cap+1,width,len(rows)),np.inf)
-    values[0,0,0] = rows[:,0]
-    values[1,0,0] = rows[:,0]+rows[:,1:n+1].sum(axis=1)
-    paths = np.zeros((2,cap+1,width),dtype=np.uint64)
-    paths[1,0,0] = np.uint64((1<<n)-1)
-    base = (np.arange(2*(cap+1))*2*width).reshape(2,cap+1,1)
-    for t in range(1,n):
-        i = (origin+t)%n
-        j = (i+1)%n
-        # Two predecessors. The first keeps the chip and the second pays
-        # the directional boundary coefficient at the newly assigned task.
-        changed = np.full_like(values,np.inf)
-        changed[:,1:] = values[:,:-1]+np.where(chip[:,1:],rows[:,1+n+i],rows[:,1+2*n+i])
-        candidates = np.concatenate((values,changed),axis=2)
-        candidates += (chip-first)*rows[:,1+i]
-        seam = np.where(odd,np.where(first,rows[:,1+n+j],rows[:,1+2*n+j]),0.)
-        score = np.abs(candidates+seam).max(axis=3)
-        selected = base+np.argsort(score,axis=2,kind="stable")[:,:,:width]
-        values = candidates.reshape(-1,len(rows))[selected]
-        crossed = np.roll(paths,1,axis=1)
-        paths = np.concatenate((paths,crossed),axis=2).ravel()[selected]
-        paths ^= odd[...,0].astype(np.uint64)*np.uint64(1<<(n-1-i))
-    # At termination j is the true cyclic seam. Reconstruct features from
-    # the emitted masks to check each surviving envelope and terminal count.
-    live = np.isfinite(values[...,0])
-    masks = paths[live]
-    predicted = np.abs(values+seam).max(axis=3)[live]
-    columns = _packed_cyclic_vectors(masks,n)
-    actual = np.abs(rows @ columns).max(axis=0)
-    counts = columns[n+1:].sum(axis=0).astype(np.intp)
-    expected = np.broadcast_to(2*((np.arange(cap+1)+1)//2)[None,:,None],live.shape)[live]
-    if not np.array_equal(counts,expected) or not np.allclose(predicted,actual,rtol=1e-11,atol=1e-9):
-        raise ArithmeticError("Cyclic terminal switch count or affine envelope mismatch")
-    return masks,counts,actual
-
-
-def _response_paths(rows, features, n, cap, work, verify):
-    """Generate exact-layer minimizers of successive affine mixtures."""
-    # Use the best observed anchor under each cap as the initial response.
-    activity = (rows @ features).T
-    source = np.abs(activity).argmax(axis=1)
-    signed = rows[source]*np.where(activity[np.arange(len(source)),source,None]<0,-1.,1.)
-    # The pair of starting chips and the terminal switch layer each keep
-    # their own mixture. The next plane is selected by that path's worst row.
-    repeats = 2*(cap//2-1)
-    batch = np.repeat(signed,repeats,axis=0)
-    first = np.tile(np.repeat([0,1],cap//2-1),len(source))
-    layer = np.tile(np.arange(2,cap//2+1),2*len(source))
-    archive = []
-    for j in range(12):
-        quantized = np.rint(batch*1.e8).astype(np.int64)
-        values, paths = _cyclic_affine_paths(quantized,n,cap)
-        if j==0 and verify:
-            _check_affine_prices(quantized[0],n,cap,values,paths,work)
-        masks = paths[first,layer,np.arange(len(layer))]
-        archive.append(masks.reshape(len(source),2,-1).transpose(1,2,0))
-        work["dp_rows"] += len(batch)
-        work["dp_paths"] += len(batch)*(cap-2)
-        work["dp_responses"] += len(masks)
-        if j<11:
-            amplitude = rows @ _packed_cyclic_vectors(masks,n)
-            worst = np.abs(amplitude).argmax(axis=0)
-            plane = rows[worst]*np.where(amplitude[worst,np.arange(len(worst)),None]<0,-1.,1.)
-            batch += (plane-batch)*(2./(j+3))
-    return np.concatenate(archive,axis=2)
-
-
-def _check_affine_prices(row,n,cap,values,paths,work):
-    from cyclelab.opt.implicit import price_switch_layers
-    for (first,k),expected in price_switch_layers(row,n,cap).items():
-        if expected!=(int(values[first,k//2,0]),int(paths[first,k//2,0])):
-            raise ArithmeticError("Batched affine pricing disagrees with integer ring DP")
-        work["dp_checks"] += 1
-
-
-def _affine_layer_start(ledger,work,seed,*,rank,refine,expand):
-    """Price a family of proximal witness objectives. Only measured schedules can enter the front."""
-    n,cap = ledger.n,ledger.cap
-    rng = Random(seed)
-    begin = len(ledger.history)
-    start = process_time_ns()
-    levels = ledger.levels[2:]
-    for place in ledger.layouts:
-        if not ledger.banks[place].rows:
-            _,mask,scores,extrema = ledger.elites[0][place]
-            ledger.learn(place,_design(place,mask,n),scores,extrema)
-    for cycle in range(6):
-        if not ledger.can_replay():
-            break
-        before = len(ledger.history)
-        for place in ledger.layouts:
-            if not ledger.can_replay():
-                break
-            clock = process_time_ns()
-            # At each measured anchor orient each peak-trough pair towards its active sign.
-            rows = np.asarray(tuple(ledger.banks[place].rows.values()))
-            centers = [entry[1] for k in ledger.levels if (entry:=ledger.elites[k].get(place)) is not None]
-            features = _packed_cyclic_vectors(np.asarray(centers,dtype=np.uint64),n)
-            signal = (rows @ features).T
-            top = np.argsort(-np.abs(signal),axis=1,kind="stable")[:,:8]
-            active = rows[top]*np.where(np.take_along_axis(signal,top,axis=1)<0,-1.,1.)[:,:,None]
-            slopes = np.stack([active[:,:count].mean(axis=1) for count in (1,2,4,8)],axis=1)
-            # Hamming distance is affine in the mask bits. Vary its weight by
-            # the observed bit sensitivities, with one unrestricted objective.
-            move = 1.-2.*features[1:n+1].T
-            rates = np.abs(slopes[:,:,1:n+1])
-            penalties = np.stack([np.zeros(rates.shape[:2]),*np.quantile(rates,(.5,.9,.99),axis=2)],axis=2)
-            linear = np.repeat(slopes[:,:,None,:],4,axis=2)
-            linear[:,:,:,1:n+1] += penalties[:,:,:,None]*move[:,None,None,:]
-            # These nearest-integer costs rank proposals only. No rounded
-            # value is used as a certified lower bound or scientific score.
-            prices = np.rint(linear.reshape(-1,3*n+1)*1.e8).astype(np.int64)
-            costs,paths = _cyclic_affine_paths(prices,n,cap)
-            if cycle==0:
-                _check_affine_prices(prices[0],n,cap,costs,paths,work)
-            work["dp_rows"] += len(prices)
-            work["dp_paths"] += paths[:,2:].size
-            work["dp_cpu_ns"] += process_time_ns()-clock
-            for k in levels:
-                if not ledger.can_replay():
-                    break
-                pool = np.unique(paths[:,k//2].ravel())
-                pool = np.asarray([mask for mask in pool if int(mask) not in ledger.observed[place]],dtype=np.uint64)
-                if not len(pool):
-                    continue
-                work["dp_unseen"] += len(pool)
-                if rank:
-                    lower = np.abs(rows @ _packed_cyclic_vectors(pool,n)).max(axis=0)
-                    order = np.argsort(lower,kind="stable")
-                    work["cuts"] += len(rows)
-                else:
-                    order = rng.sample(range(len(pool)),len(pool))
-                for index in order[:8]:
-                    if not ledger.can_replay():
-                        break
-                    mask = int(pool[index])
-                    if _switch_count(mask,n)!=k:
-                        raise ArithmeticError("DP candidate lost the priced cyclic switch count")
-                    prior = ledger.hv
-                    ledger.measure(place,mask,"warm")
-                    work["warm"] += 1
-                    work["dp_scored"] += 1
-                    work["dp_updates"] += int(ledger.hv>prior)
-                    work["dp_k"+str(k)] += 1
-        if refine and cycle%2==1:
-            # Each represented layer gets one short, at-most-k interval
-            # neighbourhood per layout. No initial heap or adaptive restart.
-            for k in levels:
-                for place,state in tuple(ledger.elites[k].items()):
-                    if ledger.can_replay():
-                        expand(place,state[1],k,16,exact=False)
-        if len(ledger.history)==before:
-            break
-    work["dp_total_ns"] = process_time_ns()-start
-    work["opening"] = len(ledger.history)-begin
-    work["prefixes"] = sum(work["dp_k"+str(k)]>0 for k in levels)
-
-
 def _cyclic_differences(diff, n):
     """Partition an XOR into disjoint runs, joining the wraparound run."""
     if not diff:
@@ -5183,114 +4949,8 @@ def _frontier_beam(ledger, budget, seed, work, without, *, compact=False, sprint
         ledger.budget,ledger.ring_warm = budget,False
         return True
 
-    if descent in ("dp-envelope","dp-link"):
-        clock = process_time_ns()
-        start = len(ledger.history)
-        descend(maximum,max(0,512-start))
-        if descent=="dp-link":
-            transfer()
-        for cycle in range(3):
-            for place in ledger.layouts:
-                if not ledger.can_replay():
-                    break
-                tick = process_time_ns()
-                rows = np.asarray(tuple(ledger.banks[place].rows.values()))
-                paths,counts,scores = _envelope_paths(rows,n,maximum,cycle*n//3)
-                work["dp_cpu_ns"] += process_time_ns()-tick
-                work["dp_checks"] += len(paths)
-                work["dp_paths"] += len(paths)
-                work["dp_passes"] += 1
-                for k in ledger.levels[2:]:
-                    if not ledger.can_replay():
-                        break
-                    pool = [int(i) for i in np.flatnonzero(counts==k)
-                            if int(paths[i]) not in ledger.observed[place]]
-                    work["dp_unseen"] += len(pool)
-                    if cuts:
-                        pool.sort(key=lambda i:scores[i])
-                        work["cuts"] += len(rows)
-                    else:
-                        rng.shuffle(pool)
-                    for index in pool[:8]:
-                        if not ledger.can_replay():
-                            break
-                        prior = ledger.hv
-                        ledger.measure(place,int(paths[index]),"warm")
-                        work["warm"] += 1
-                        work["dp_scored"] += 1
-                        work["dp_updates"] += int(ledger.hv>prior)
-                        work["dp_k"+str(k)] += 1
-            if cycle<2:
-                # Keep room for both remaining layouts at every future origin.
-                reserve = (2-cycle)*2*8*len(ledger.levels[2:])
-                for k in ledger.levels[2:8]:
-                    left = finish-len(ledger.history)-reserve
-                    if left>0 and ledger.can_replay():
-                        descend(k,min(256,left))
-        work["dp_total_ns"] = process_time_ns()-clock
-        work["opening"] = len(ledger.history)-start
-        work["prefixes"] = sum(work["dp_k"+str(k)]>0 for k in ledger.levels[2:])
-        ledger.budget,ledger.ring_warm = budget,False
-        return
-    if descent in ("dp-response","dp-orbit"):
-        clock = process_time_ns()
-        start = len(ledger.history)
-        if descent=="dp-orbit":
-            descend(maximum,max(0,512-start))
-        for place in ledger.layouts:
-            if not ledger.banks[place].rows:
-                _,mask,scores,extrema = ledger.elites[0][place]
-                ledger.learn(place,_design(place,mask,n),scores,extrema)
-        # Keep all measured schedules, including non-elite intermediates,
-        # available for the common interval descent.
-        for cycle in range(2):
-            for place in ledger.layouts:
-                if not ledger.can_replay():
-                    break
-                tick = process_time_ns()
-                rows = np.asarray(tuple(ledger.banks[place].rows.values()))
-                centers = [item[1] for k in ledger.levels if (item:=ledger.elites[k].get(place)) is not None]
-                features = _packed_cyclic_vectors(np.asarray(centers,dtype=np.uint64),n)
-                paths = _response_paths(rows,features,n,maximum,work,cycle==0)
-                work["dp_cpu_ns"] += process_time_ns()-tick
-                for k in ledger.levels[2:]:
-                    if not ledger.can_replay():
-                        break
-                    pool = np.unique(paths[:,k//2-2].ravel())
-                    pool = np.asarray([mask for mask in pool if int(mask) not in ledger.observed[place]],dtype=np.uint64)
-                    if not len(pool):
-                        continue
-                    work["dp_unseen"] += len(pool)
-                    if cuts:
-                        score = np.abs(rows @ _packed_cyclic_vectors(pool,n)).max(axis=0)
-                        order = np.argsort(score,kind="stable")
-                        work["cuts"] += len(rows)
-                    else:
-                        order = rng.sample(range(len(pool)),len(pool))
-                    for i in order[:4]:
-                        if not ledger.can_replay():
-                            break
-                        mask = int(pool[i])
-                        if _switch_count(mask,n)!=k:
-                            raise ArithmeticError("Cyclic response changed the terminal layer")
-                        previous = ledger.hv
-                        ledger.measure(place,mask,"warm")
-                        work["warm"] += 1
-                        work["dp_scored"] += 1
-                        work["dp_updates"] += int(ledger.hv>previous)
-                        work["dp_k"+str(k)] += 1
-            for k in ledger.levels[2:8]:
-                if ledger.can_replay():
-                    descend(k,256)
-        work["dp_total_ns"] = process_time_ns()-clock
-        work["opening"] = len(ledger.history)-start
-        work["prefixes"] = sum(work["dp_k"+str(k)]>0 for k in ledger.levels[2:])
-        ledger.budget,ledger.ring_warm = budget,False
-        return
-    if descent in ("dp-direct","dp-refine"):
-        _affine_layer_start(ledger,work,seed,rank=cuts,refine=descent=="dp-refine",expand=expand)
-        ledger.budget,ledger.ring_warm = budget,False
-        return
+    if descent in ('dp-envelope', 'dp-link', 'dp-response', 'dp-orbit', 'dp-direct', 'dp-refine'):
+        raise ValueError("Unregistered experimental opening")
     if descent in ("base","open"):
         # Use the ordinary v1 cap loop, without its gap, depth or restart
         # policies. No area switch, cumulative gain queue or donor ladder.
@@ -5551,86 +5211,7 @@ def solve_cyclepareto_v3(oracle, start, seed, budget, seconds=None, *, without=N
         if descent=="plain-stop":
             return dict(counts=dict(work),low=proof["layers"],prefix_nfe=len(ledger.history),hv=ledger.hv)
     else:
-        def transfer(source, target, quota):
-            # A block whose two edges are both seams removes two switches;
-            # two interior edges insert two. Enumerate the exact destination
-            # and tighten its lower envelope after each measured candidate.
-            direction = "rise" if target > source else "fall"
-            for layout, (_, center, _, _) in sorted(ledger.elites[source].items(), key=lambda item: item[1][0]):
-                if not ledger.can_replay():
-                    break
-                before = len(ledger.history)
-                masks = ledger.spans[2:] ^ np.uint64(center)
-                previous = (masks >> np.uint64(1)) | ((masks & np.uint64(1)) << np.uint64(ledger.n-1))
-                counts = np.bitwise_count(masks ^ previous)
-                masks = masks[counts == target]
-                if not len(masks):
-                    continue
-                scope = ledger.install(layout, "exact-switch-cyclic-neighborhood", masks,
-                                       _policy_vectors(masks, ledger.shifts), center)
-                try:
-                    while ledger.can_replay() and len(ledger.history)-before < quota:
-                        entry = scope.next()
-                        if entry is None or not ledger.has_cpu():
-                            break
-                        mask, lower = entry
-                        hv = ledger.hv
-                        ledger.measure(layout, mask, direction, lower, center=center)
-                        work[direction] += 1
-                        work[direction+"_updates"] += int(ledger.hv > hv)
-                finally:
-                    del ledger.domains[layout]
-
-        if without != "migration":
-            for k in ledger.levels[2:8]:
-                transfer(k-2, k, 16)
-            for k in reversed(ledger.levels[2:7]):
-                if k < ledger.cap:
-                    transfer(k+2, k, 10)
-        def twins():
-            # The two layouts have different transfer functions. A good schedule,
-            # and its chip complement, are legal on either layout at the same k.
-            for k in ledger.levels[2:]:
-                if not ledger.elites[k]:
-                    continue
-                mask = min(ledger.elites[k].values(), key=lambda item: item[0])[1]
-                for layout in ledger.layouts:
-                    for candidate in (mask, mask ^ ledger.full):
-                        if candidate in ledger.observed[layout] or not ledger.can_replay():
-                            continue
-                        hv = ledger.hv
-                        ledger.measure(layout, candidate, "mirror")
-                        work["mirror"] += 1
-                        work["mirror_updates"] += int(ledger.hv > hv)
-
-        if without != "migration":
-            twins()
-        before = len(ledger.history)
-        if closed and ledger.can_replay():
-            _neighborhoods(ledger, seed)
-        work["warm"] = len(ledger.history)-before
-        if without != "sweep":
-            for k in ledger.levels[1:8]:
-                if k in closed:
-                    continue
-                before = len(ledger.history)
-                ledger.oracle.cap, ledger.budget = k, min(budget, before+256)
-                if ledger.can_replay():
-                    _neighborhoods(ledger, seed+k//2-1, center_cap=k)
-                work["sweep"] += len(ledger.history)-before
-                if without != "migration":
-                    ledger.oracle.cap, ledger.budget = ledger.cap, budget
-                    twins()
-            for k in [i for i in _current_front_layers(ledger) if i > 2][-3:]:
-                before, hv = len(ledger.history), ledger.hv
-                ledger.oracle.cap, ledger.budget = k, min(budget, before+768)
-                if ledger.can_replay():
-                    _neighborhoods(ledger, seed+k//2-1, center_cap=k)
-                work["depth"] += len(ledger.history)-before
-                work["depth_updates"] += int(ledger.hv > hv)
-                if without != "migration":
-                    ledger.oracle.cap, ledger.budget = ledger.cap, budget
-                    twins()
+        raise ValueError("Unregistered non-compact route")
     ledger.oracle.cap, ledger.budget, ledger.ring_warm = ledger.cap, budget, False
     if split_policy:
         work["warm_witness_ns"] = ledger.witness_cpu-start_witness
@@ -6093,6 +5674,11 @@ def _current_front_layers(ledger):
 def solve_anytime_pls(oracle, start, seed, budget, *, seconds=None, cpu_probe=None):
     """First-improvement Pareto local search with an archive and seeded restarts."""
     ledger = _pareto_start(oracle, start, budget, seconds=seconds, cpu_probe=cpu_probe)
+    return _finish_pareto(ledger, "anytime-pls", _expand_pls(ledger,seed))
+
+
+def _expand_pls(ledger,seed):
+    """Shared local moves, first-improvement and restart policy for either physical objective."""
     rng = Random(seed)
     moves = _Neighborhood(ledger.n, ledger.cap, ledger.layouts)
     visited = set()
@@ -6149,7 +5735,7 @@ def solve_anytime_pls(oracle, start, seed, budget, *, seconds=None, cpu_probe=No
         if not improved:
             visited.add((place, center))
     counts = {"pls_expanded": expanded, "pls_first_improvements": first_improvements, "pls_restarts": restarts}
-    return _finish_pareto(ledger, "anytime-pls", counts)
+    return counts
 
 
 def solve_external_pareto(oracle, start, seed, budget, method, *, baseline_repair=None, seconds=None, cpu_probe=None):
