@@ -1,10 +1,14 @@
 # CycleLab
 
-**How many chiplet transfers does a periodic assignment need to meet a strain limit?**
-CyclePareto searches the transfer–strain frontier. Reusable peak-to-valley inequalities
-certify lower bounds for the reduced elastic model. CycleOpt handles longer calendars
-under a fixed cap. A separate finite-volume and elastic-solid replay evaluates specific
-assignments. The work calculations use the temperature history at each solder joint.
+**How many handoffs should a chiplet controller reserve for one assignment across power modes?**
+On STAR 12, each mode needs eight handoffs. The joint requirement is ten. The offline
+verifier reconstructs the response kernels and proves why the extra round trip is necessary.
+
+The three-dimensional model transfers normal opening and integrated shear from the package
+to each joint. A pair of samples supplies both a test of a proposed assignment and a cut
+for ruling out cheaper ones. CyclePareto explores the strain–handoff frontier. CycleOpt
+handles longer calendars at a fixed cap. Inference examples price the tensors carried
+by each handoff. Work estimates pair strain with the temperature at each joint.
 
 This repository contains the scientific kernels, projected benchmarks, protocol inputs,
 evaluation data and tools for two reproducibility tasks.
@@ -16,10 +20,11 @@ evaluation data and tools for two reproducibility tasks.
 ## Recalculate the paper results
 
 Use CPython 3.11 or later with the standard library including `lzma`. Run from the repository root.
-The v6.5 verifier covers 2,380 trajectories from two windows per public source.
-It also checks 400 peak-temperature searches, 538 matched solid replays and 18 mesh
-refinements using stored observations. The first command below performs the full offline
-check. The other two report the original development and held-out panels separately.
+The first command checks the v6.6 transfer model, independent exclusion proofs,
+four-arm workflow searches and eight-arm inference comparisons. It also reconstructs
+the retained two-window panel (2,380 runs across 17 sources), 400 peak-temperature
+searches, 538 matched solid replays and 18 mesh refinements from observations.
+The other commands report the development and held-out panels separately.
 
 ```sh
 python -I -S -B verify.py --out results
@@ -29,7 +34,7 @@ python -I -S -B aggregate.py held > held.json
 
 The verifier checks the file inventory, rejoins the paired observations, recalculates
 frontier metrics, exact sign-flip probabilities and Holm adjustments, and regenerates
-the bilingual tables and plots. The design tables use 274 comparisons in 13 families.
+the bilingual tables and plots. The retained design tables use 274 comparisons in 13 families.
 Their 36 first-window quality comparisons already appear under `sites-frontier` in
 `tests.csv`. The remaining 238 rows are in `followup-tests.csv`. The verifier matches
 each contrast by method, budget and metric. A failed check exits with a nonzero status.
@@ -37,12 +42,15 @@ each contrast by method, budget and metric. A failed check exits with a nonzero 
 | Output | Interpretation |
 |---|---|
 | `results/numbers.json` | Numerical fields in the article, keyed by quantity |
+| `results/constraints.json` | Minimum handoffs for each execution under eight high-swing, ten shared, sixteen spatial and twenty boundary checks. A null means the entire permitted range was excluded |
+| `results/star12.json`, `results/star14.json`, `results/star14-spatial.json` | Independent budget certificates from pulse responses, time differences and cyclic prefix bounds |
+| `results/revision.json`, `results/revision-tests.csv` | Corrected response, search, traffic and work comparisons, including 32 tests in four families |
 | `results/tests.csv` | 270 tests in 30 families, including 8 paired peak-temperature contrasts and 38 cross-source comparisons. Positive effects favor the named strain method for peak comparisons and the proposed method otherwise |
 | `results/sites.json` | Preserved first-window estimates, including the four original joint minimum-count states |
 | `results/followup.json` | Window scores, independently priced decision tables, 3-D certificates, four-arm comparisons, FBNet, cyclic work and CPU charges |
 | `results/followup-tests.csv` | 238 additional contrasts in 12 separate families, including both raw and adjusted probabilities |
 | `results/fronts.csv` | Endpoints at 4,000 and 16,000 evaluations for the original development and held-out panels (2,800 case–seed–method trajectories) |
-| `results/en/` and `results/zh/` | Seven figures and eleven tables per language. The names and expected digests are in `evaluation/targets.json` |
+| `results/en/` and `results/zh/` | Bilingual figures and tables. Counts, names and expected digests are in `evaluation/targets.json` |
 | `results/decision-profiles.pdf` | Per-workload transfer brackets and time-to-target bands for the seven methods |
 | `development.json` and `held.json` | Per-case effects, two independent 36-test families and descriptive cross-budget HV comparisons |
 
@@ -51,6 +59,120 @@ has 16 additional executions and 10 seeds per method. Each case gets one vote af
 At matched budgets each panel passes all 36 one-sided comparisons against the six controls.
 In the separate comparison of 4K versus 16K mean hypervolume, the signs against ε-HiGHS are
 8/4/0 and 10/5/1 (wins/ties/losses), respectively.
+
+All 48-task service calendars have 640 ticks. Computation occupies 320 ticks.
+Each job reserves one transfer tick and three guard ticks. A further 128 ticks
+separate the windows, so the total is 320 + 48 × (1 + 3) + 128. One tick lasts
+0.25 ms at nominal load and 1 ms in the high-swing experiment. A transfer costs
+0.03 mJ in either case and is charged only when the incoming chip changes.
+
+### Revised decision and motion experiments
+
+`results/revision.json` reconstructs the revised comparisons. The corresponding
+`revision-tests.csv` contains 32 additional two-sided tests in four Holm families.
+Replicate seeds stay together in every sign flip.
+
+* **Fixed limit.** The four 4K arms run on 16 executions with ten seeds each.
+  Fourteen executions admit a design. Direct search meets the limit in 140 pairs
+  and finds the minimum transfer count in 137. Two nominations from the stored
+  front give 131 and 50. The tests include all 16 executions, with adjusted
+  probabilities 0.25 and 0.0078125. The stored frontiers already contain
+  10 more minimum hits. Of the 87 improvements, 77 require new candidates.
+* **FBNet.** Eight arms run on three networks under six profiles. At 40 ms
+  and 95% of the attainable drop, the joint method hits the minimum count,
+  the least bytes at that count, and the overall byte minimum 30, 30 and 29
+  times in 30 trials. The affine comparator hits 30, 29 and 10. These queries
+  can select different assignments. The tests use three network means.
+* **Physical checks.** The verifier pairs both element orders on 564 histories,
+  counts changes of governing corner and rebuilds the common budget brackets.
+  It propagates numerical work intervals across four combinations of strain
+  and temperature, with the original seven conditions and three pure Norton
+  comparisons at stress exponents 1, 2 and 3.53. Local opening and temperature are paired
+  with the corresponding selected and reference assignments.
+
+`evaluation/revision.json.xz` contains the article projection and the measurements.
+In each arm, `sky` holds Base64-encoded little-endian mask / binary64 range pairs
+(`<Qd` for 48 tasks and `<Id` for networks). Bit i selects chip B for job i.
+Both the incoming edge and the cyclic seam enter the transfer count. FBNet fixes
+both endpoints to A and charges the preceding operator's output at each change.
+The reference costs come from the complete per-count tables. Independent threshold
+queries use only the stored non-dominated points.
+
+To rerun one 4,000-evaluation search after installing the scientific dependencies:
+
+```sh
+python -B run.py guide wf-star-fresh-14-48 --arm direct --seed 7101
+python -B run.py guide fbnet-a-backbone --scenario base --arm joint --seed 7101
+```
+
+Workflow arms are `direct`, `unpriced`, `one-parent` and `nsga-direct`. FBNet arms
+are `joint`, `count`, `unpriced`, `affine`, `local`, `nsga2`, `nsga3d` and `sample`.
+Network profiles are `base`, `fast`, `link`, `wide`, `energy` and `dynamic`.
+Use seeds 7101–7110. The methods receive the calibrated response model and
+common 80-point start. After the run the command compares the new skyline
+with the archived one and reports the fresh method CPU time separately.
+
+### Independent STAR 14 certificate in v6.6
+
+The full command above writes `results/star14.json` and `results/star14-spatial.json`.
+Both verify STAR 14 independently of the search. To run these checks alone, use
+
+```sh
+python -I -S -B verify.py --star14 --out results
+python -I -S -B verify.py --star14 --derive-cuts --out independent
+```
+
+The `revision66.star14` section of `evaluation/followup.json.xz` provides two
+signed unit impulses per grid and element order. Q1 and Q2 each use the nominal
+grid and four high-swing grids (base, spatial, temporal, joint). The verifier
+decodes Chebyshev coefficients with integer arithmetic, integrates the periodic
+power slots and recomputes each corner's range at native resolution. A reported
+assignment must satisfy all ten limits, including the wraparound transfer.
+For grid g, the absolute limit is the original zero-transfer response minus
+90% of the original observed reduction, plus 10⁻⁶ µε. The scale factor is the
+smallest limit divided by that grid's limit. A 10⁻⁷ µε guard in scaled units
+covers pulse fitting and rounding. The JSON gives the unscaled margins.
+
+Every supporting inequality uses one corner and two phases. The release stores
+only their indices. The program builds the four possible edge costs per task
+and rounds each outer bound upward. For each prefix, a dynamic program gives
+the cheapest legal completion of each inequality independently, with the
+last-to-first transition counted. A violated lower bound excludes the entire
+subtree. Its size contributes to the coverage check against the exact count of
+binary words at all lower even budgets. For an infeasible case this covers the
+whole domain through 24 changes. An open bracket preserves its unresolved levels.
+With `--derive-cuts`, the ten-constraint proof starts with the assignment's
+own extrema and derives additional supports from surviving lower-budget words.
+
+The second check adds both nominal spatial refinements and the finest high-swing
+grid at each order. It reconstructs all sixteen responses from the original
+impulses and the six additional pairs in `revision66.spatial`. Both commands
+use the supplied indices for this proof and derive the coefficients anew.
+The ten-constraint check excludes 24,934,442 words below eight transfers.
+With the added grids, the minimum rises to ten. The exclusion then covers
+779,632,430 words, including the entire eight-transfer level.
+
+The full command also recreates the opening example in `results/star12.json`.
+The three integer exclusions derive from the same pulses, the STAR 12 calendar
+and its own fixed limits. The nominal and high-swing budgets are eight each.
+Each proof covers 24,934,442 cheaper words. One schedule for both loads costs
+ten, with all 779,632,430 words through eight excluded. The phase indices in
+`revision66.star12` only accelerate separation. Every coefficient is rebuilt.
+
+The earlier three-dimensional tables and direct replay commands below refer to
+the original transfer model. The corrected joint result uses the revised impulses.
+To repeat the revised representative solve, first install the scientific
+dependencies in the method section, then run:
+
+```sh
+python -B run.py solid wf-star-fresh-14-48 --revised
+```
+
+This optional calculation uses the joint witness on the 640 ms high-swing grid.
+It recomputes the thermal and elastic histories with the corrected displacement
+transfer, compares both orders with all 2,560 pulse samples per corner, and checks
+the 16 recorded ranges. The grid and assignment are fixed by the sample. The
+8,477 original matrix entries continue to use their original settings.
 
 ### Two windows and design checks in v6.5
 
@@ -101,14 +223,11 @@ sign flips. The archived prefix area is an input to this calculation. The 3,979
 accepted records and 58 rejected charges are accounted for separately in `receipts`.
 The independent run matrix below retains its original 8,477 entries.
 
-The three embedded study packets from the article generator are decoded into
+The v6.5 study packets from the article generator are decoded into
 portable JSON. `targeted` and `sites` belong to `evaluation/observations.json.xz`.
 `design65` belongs to `evaluation/followup.json.xz`. The latter also holds separate
 trial-level observations for checking the article tables. To read either file
 directly, use `json.loads(lzma.decompress(path.read_bytes()))` with a Python `Path`.
-The figure names in order are `jointdesign`, `lead`, `physical`, `wave`, `trajectory`,
-`caps` and `network`. Tables I through XI use `model`, `opening`, `grids`,
-`twowindows`, `nfe`, `peak`, `ablation`, `factor`, `scale`, `frame` and `rules`.
 
 ### First-window analysis preserved from v6.4
 

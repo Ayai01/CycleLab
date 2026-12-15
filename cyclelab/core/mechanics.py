@@ -38,7 +38,7 @@ def coordinates(cuts, subdivisions):
                            for a, b, n in zip(cuts[:-1], cuts[1:], subdivisions, strict=True)] + [[cuts[-1]]])
 
 
-def build_patch(section, material, cells, refinement, *, restraint=0.0, thermal_endpoint_pair=False):
+def build_patch(section, material, cells, refinement, *, restraint=0.0, thermal_endpoint_pair=False, face_maps=False):
     if not 0 <= restraint <= 1:
         raise ValueError("Normal restraint must be between zero and one")
     pitch = section["section_pitch_um"]
@@ -46,7 +46,7 @@ def build_patch(section, material, cells, refinement, *, restraint=0.0, thermal_
     radius = section["post_diameter_um"] / 4 * sqrt(pi)
     cuts = [-1.5 * pitch] + [k * pitch + s for k in range(cells)
                              for s in (-pitch / 2, -radius, radius)] + [(cells - .5) * pitch]
-    zcuts = [-48., 0., 5., 8.5, 9.5, 14.5, 15.5, 19., 24., 74.]
+    zcuts = [-float(section.get("probe_um",48)), 0., 5., 8.5, 9.5, 14.5, 15.5, 19., 24., 74.]
     xy = coordinates(cuts, [refinement] * (len(cuts) - 1))
     z = coordinates(zcuts, [3 * refinement, refinement, refinement, 1, 2 * refinement,
                            1, refinement, refinement, 3 * refinement])
@@ -155,6 +155,20 @@ def build_patch(section, material, cells, refinement, *, restraint=0.0, thermal_
         residual = float(np.max(abs((matrix @ u-right)[free])))/float(abs(reaction[5]))
         if residual > 1e-8:
             raise ArithmeticError(f"The refined patch failed force balance: {residual:g}")
+        if face_maps:
+            # Condense the corner average against all three boundary components.
+            # Eliminate the interior with the actual stiffness, independently of
+            # the uniform translations used to construct the six port response.
+            m = moment["corner"][2]/volumes[corner].sum()
+            h0 = np.zeros(3)
+            for tag in np.unique(tags):
+                young,nu,alpha = material[tag]
+                np.add.at(h0,temp_region[tags==tag],volumes[tags==tag]*(alpha*1.e-6)**2*3*young/(1-2*nu))
+            faces = dict(xyz=positions, K=matrix, right=right[:,:3], functional=m, thermal=h0,
+                         coefficient=fixed, lift=u)
+            faces["planes"] = _dirichlet_map(faces,top|bottom)
+            faces["box"] = _dirichlet_map(faces,top|bottom|(X==xy[0])|(X==xy[-1])|(Y==xy[0])|(Y==xy[-1]))
+            return faces
         return {"endpoints": (fixed+fixed[5]*free_gap, fixed),
                 "mesh": {"cells_per_axis": cells, "refinement": refinement, "elements": len(dof),
                          "free_dof": len(free), "outer_solder_elements": int(corner.sum()), "residual": residual}}
@@ -303,16 +317,18 @@ def drives_and_ports(package, offsets, material):
     return np.asarray(indices), np.column_stack(transfers), names, drives
 
 
-def independent_solder_waveforms(thermal, experiment, material, patch_response):
+def independent_solder_waveforms(thermal, experiment, material, patch_response, *, objective=False, faces=None):
     """Drive a local solder patch with displacements from a full 3D package."""
     section, config = experiment["section"], experiment["pilot_assumptions"]
     carrier = section["carrier_thickness_um"]*1e-3
     gap = sum(section["post_stack_um"])*1e-3
     die_top = carrier+gap+section["die_thickness_um"]*1e-3
-    carrier_probe = carrier-.048
+    probe_um = float(section.get("probe_um",48))
+    carrier_probe = carrier-probe_um*1.e-3
     if not np.isclose(section["die_thickness_um"], 50.) or not np.isclose(gap, .024):
         raise ValueError("The global model and local solder patch require the same layer thicknesses")
-    z = np.unique(np.r_[thermal.z_faces_mm, carrier_probe])
+    supplements = [carrier-float(h)*.001 for h in section.get("probe_grid",[])]
+    z = np.unique(np.r_[thermal.z_faces_mm, carrier_probe, supplements])
     x, y = thermal.x_faces_mm, thermal.y_faces_mm
     shape = (len(x), len(y), len(z))
     nodes = np.arange(np.prod(shape), dtype=np.int32).reshape(shape)
@@ -386,6 +402,10 @@ def independent_solder_waveforms(thermal, experiment, material, patch_response):
             probes.extend([[*xy, carrier_probe], [*xy, carrier+gap/2], [*xy, die_top]])
             endpoints.append([*xy, carrier_probe])
     right = observation[free]
+    if objective or faces is not None:
+        return _objective_history(thermal, experiment, material, patch_response, faces,
+            x,y,z,coords,nodes,centers,dofs,coupling,free,matrix,names,probes,
+            directions,observation,bottom_idx,top_idx,modulus)
     adjoint = splu(matrix, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.,
                    options={"SymmetricMode": True}).solve(right)
     residual = float(np.max(np.abs(matrix @ adjoint-right)))
@@ -402,7 +422,7 @@ def independent_solder_waveforms(thermal, experiment, material, patch_response):
     ports = thermal.temperature_sampler(np.asarray(probes)).reshape(len(opening), len(names), 3)
     local = opening.reshape(len(opening), len(names), 3)*1e3*np.asarray(directions)[None, :, :]
     # Remove the two Si face dilations already imposed by the local patch.
-    local[:, :, 2] -= material["si"][2]*1e-6*(48*ports[:, :, 0]+50*ports[:, :, 2])
+    local[:, :, 2] -= material["si"][2]*1e-6*(probe_um*ports[:, :, 0]+50*ports[:, :, 2])
     strain = (ports @ patch_response[:3] + local @ patch_response[3:])*1e6
     if not np.isfinite(strain).all():
         raise ArithmeticError("The independent global displacement produced nonfinite solder strain")
@@ -410,3 +430,209 @@ def independent_solder_waveforms(thermal, experiment, material, patch_response):
             "probe_K": ports, "motion_um": local,
             "solid_elements": len(centers), "free_dof": len(free), "elastic_residual": residual,
             "joint_young_MPa": modulus}
+
+
+def _dirichlet_map(system, skin):
+    """Local thermal and prescribed-displacement rows for the solder volume average."""
+    K, g = system["K"], system["functional"]
+    mask = np.repeat(skin,3)
+    b, f = np.flatnonzero(mask), np.flatnonzero(~mask)
+    factor = splu(K[f][:,f], permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.,
+                  options={"SymmetricMode":True})
+    interior = factor.solve(g[f],trans="T")
+    err = np.max(np.abs(K[f][:,f].T @ interior-g[f]))
+    if err>1.e-9:
+        raise ArithmeticError("Corner adjoint residual")
+    return dict(boundary=b, free=f, weights=g[b]-K[f][:,b].T@interior,
+                load=interior@system["right"][f], residual=float(err))
+
+
+def _integrated_slope(x,y,z,nodes,xy,first,last):
+    """Integral of the Q1 vertical-displacement gradient along the probe line.
+
+    Lengths use the same unit. The returned nodal weights multiply u_z.
+    Integrate exactly on each slab. At element interfaces average both traces.
+    """
+    def trace(axis,pt):
+        left=int(np.searchsorted(axis,pt,side="left"))-1
+        near=[j for j in (left,left+1) if 0<=j<len(axis) and abs(axis[j]-pt)<1.e-11]
+        inds=[left] if not near else [near[0]-1,near[0]]
+        inds=[j for j in inds if 0<=j<len(axis)-1]
+        if not inds:
+            raise ValueError("Probe outside solid")
+        for j in inds:
+            h=axis[j+1]-axis[j]
+            v=(pt-axis[j])/h
+            for r in (0,1):
+                yield j+r,(v if r else 1-v)/len(inds),(2*r-1)/(h*len(inds))
+    dz=np.diff(z[first:last+1])*0.5
+    w=np.r_[dz,0.]+np.r_[0.,dz]
+    out=np.zeros((nodes.size*3,2))
+    for i,wi,di in trace(x,xy[0]):
+        for j,wj,dj in trace(y,xy[1]):
+            out[3*nodes[i,j,first:last+1]+2] += w[:,None]*np.array([di*wj,wi*dj])
+    return out
+
+
+def _face_interpolation(system,which,axes,nodes,base,sign):
+    """Map ALL driven local nodes from the global Q1 field, in inward axes."""
+    from scipy.sparse import csr_matrix
+    b=system[which]["boundary"]
+    points=system["xyz"][b[::3]//3]*sign*1.e-3+base
+    cells=[]
+    for axis,p in zip(axes,points.T,strict=True):
+        if min(p)<axis[0]-1.e-11 or max(p)>axis[-1]+1.e-11:
+            raise ValueError("The local patch crosses the global boundary")
+        j=np.clip(np.searchsorted(axis,p)-1,0,len(axis)-2)
+        cells.append((j,(p-axis[j])/(axis[j+1]-axis[j])))
+    inds,coeff=[],[]
+    for offset in product((0,1),repeat=3):
+        c=nodes[tuple(a+h for (a,_),h in zip(cells,offset,strict=True))]
+        w=np.prod([f if h else 1-f for (_,f),h in zip(cells,offset,strict=True)],axis=0)
+        inds.append((3*c[:,None]+np.arange(3)).ravel())
+        coeff.append((w[:,None]*sign*1.e3).ravel())
+    # Global displacements are in mm and local displacements in micrometres.
+    return csr_matrix((np.concatenate(coeff),(np.tile(np.arange(len(b)),8),np.concatenate(inds))),
+                      shape=(len(b),nodes.size*3))
+
+
+def _patch_state(system,which,boundary_values,theta):
+    """Independent primal face solve, integrated elastic energy (pJ) and average strain."""
+    K=system["K"]
+    info=system[which]
+    b,f=info["boundary"],info["free"]
+    u=np.zeros(K.shape[0])
+    u[b]=boundary_values
+    rhs=system["right"]@theta
+    u[f]=splu(K[f][:,f],permc_spec="MMD_AT_PLUS_A",diag_pivot_thresh=0.,
+              options={"SymmetricMode":True}).solve((rhs-K@u)[f])
+    scale=max(1.,float(np.max(np.abs(rhs))),float(np.max(np.abs(K@u))))
+    mismatch=float(np.max(abs((K@u-rhs)[f])))/scale
+    energy=float((u@(K@u-2*rhs)+system["thermal"]@(theta*theta))*.5)
+    direct=float(system["functional"]@u)
+    adjoint=float(info["weights"]@u[b]+info["load"]@theta)
+    if (not np.isfinite([energy,direct,adjoint,mismatch]).all() or energy < -1.e-6
+            or mismatch>1.e-7 or abs(direct-adjoint)>1.e-12):
+        raise ArithmeticError(("Independent face equilibrium/energy",energy,direct,adjoint,mismatch))
+    return dict(ue=direct*1.e6,energy_pJ=max(0.,energy),residual=mismatch,dual_ue=abs(direct-adjoint)*1.e6)
+
+
+def _objective_history(thermal, experiment, material, patch_response, faces,
+                       x,y,z,coords,nodes,centers,dofs,coupling,free,matrix,names,probes,
+                       directions,observation,bottom_idx,top_idx,modulus):
+    """Small-strain kinematics from an elastic Q1 solid; the legacy rows stay available."""
+    depth=float(experiment["section"].get("probe_um",48))
+    carrier=experiment["section"]["carrier_thickness_um"]*.001
+    H=depth+74.
+    if abs((z[top_idx]-z[bottom_idx])*1.e3-H)>1e-10:
+        raise ValueError("Local and global depth differ")
+    axes=(x,y,z)
+    signs=np.asarray(directions)
+    corrected=observation.copy()
+    for i in range(len(names)):
+        corrected[:,3*i:3*i+2]+=_integrated_slope(x,y,z,nodes,probes[3*i][:2],bottom_idx,top_idx)
+    rows=[corrected]
+    modes=("planes","box")
+    def face(i,which):
+        return _face_interpolation(faces,which,axes,nodes,
+                                    np.r_[probes[3*i][:2],carrier],signs[i])
+    if faces is not None:
+        rows.append(observation.reshape(len(coords)*3,-1,3)[:,:,:2].reshape(len(coords)*3,-1))
+        for which in modes:
+            rows.append(np.stack([face(i,which).T@faces[which]["weights"]*.001
+                                  for i in range(len(names))],axis=1))
+    rhs=np.column_stack(rows)
+    factor=splu(matrix,permc_spec="MMD_AT_PLUS_A",diag_pivot_thresh=0.,options={"SymmetricMode":True})
+    if faces is not None:
+        # Re-express the same solution in a rotated frame; measure invariance of the
+        # actual response operators, including their cornerwise local sign changes.
+        rigid=np.stack([np.cross(a,coords).ravel() for a in np.eye(3)*1.e-5])
+        rot=rigid@rhs*1.e3
+        rotated=float(np.max(np.abs(rot[:,:24])))
+        old_rotated=float(np.max(np.abs(rot[:,24:40])))
+        face_rotated=float(np.max(np.abs(rot[:,40:]))*1.e6)
+        if rotated>1.e-11 or abs(old_rotated-H*1.e-5)>1.e-11 or face_rotated>1.e-6:
+            raise ArithmeticError(("Free-frame invariance",rotated,old_rotated,face_rotated))
+    response=np.zeros((len(thermal.time_s),rhs.shape[1]))
+    residual=0.
+    # Working memory is bounded independently of the number of boundary diagnostics.
+    for j in range(0,rhs.shape[1],24):
+        cols=slice(j,j+24)
+        op=rhs[free,cols]
+        adjoint=factor.solve(op,trans="T")
+        residual=max(residual,float(np.max(abs(matrix.T@adjoint-op))))
+        influence=np.zeros_like(rhs[:,cols])
+        influence[free]=adjoint
+        del adjoint
+        for begin in range(0,len(centers),128):
+            batch=slice(begin,begin+128)
+            r=np.einsum("ec,eco->eo",coupling[batch],influence[dofs[batch]])
+            response[:,cols]+=thermal.temperature_sampler(centers[batch])@r
+        del influence
+    if not np.isfinite(residual) or residual>1.e-7:
+        raise ArithmeticError(("Elastic adjoint residual",residual))
+    ports=thermal.temperature_sampler(np.asarray(probes)).reshape(len(response),len(names),3)
+    local=response[:,:24].reshape(ports.shape)*1.e3*signs
+    local[:,:,2]-=material["si"][2]*1.e-6*(depth*ports[:,:,0]+50*ports[:,:,2])
+    strain=(ports@patch_response[:3]+local@patch_response[3:])*1.e6
+    if not np.isfinite(strain).all():
+        raise ArithmeticError("Nonfinite signed strain")
+    record=dict(corners=names,strain_ue=strain,joint_rise_K=ports[:,:,1],
+                interface_opening_um=local[:,:,2],probe_K=ports,motion_um=local,
+                solid_elements=len(centers),free_dof=len(free),elastic_residual=residual,
+                joint_young_MPa=modulus)
+    if faces is None:
+        return record
+    legacy=local.copy()
+    legacy[:,:,:2]=response[:,24:40].reshape(len(local),8,2)*1.e3*signs[:,:2]
+    slope=local[:,:,:2]-legacy[:,:,:2]
+    old=(ports@patch_response[:3]+legacy@patch_response[3:])*1.e6
+    histories=dict(original=old,objective=strain)
+    for i,which in enumerate(modes):
+        histories[which]=(response[:,40+i*8:48+i*8]*1.e3+ports@faces[which]["load"])*1.e6
+    def extremum(u):
+        span=np.ptp(u[1:],axis=0)
+        k=int(np.argmax(span))
+        return dict(J=float(span[k]),corner=names[k],corners=span.tolist(),
+                    peak=int(np.argmax(u[1:,k])),valley=int(np.argmin(u[1:,k])),
+                    closure=float(np.max(abs(u[0]-u[-1]))))
+    measures={k:extremum(a) for k,a in histories.items()}
+    # Primal replay at the revised critical corner's two extremal phases.
+    point=measures["objective"]
+    i=names.index(point["corner"])
+    times=np.array([point["peak"],point["valley"]])+1
+    load=np.zeros((len(coords)*3,2))
+    for begin in range(0,len(centers),1024):
+        batch=slice(begin,begin+1024)
+        T=thermal.temperature_sampler(centers[batch],times_s=thermal.time_s[times])
+        np.add.at(load,dofs[batch].ravel(),(coupling[batch][:,:,None]*T.T[:,None,:]).reshape(-1,2))
+    field=np.zeros_like(load)
+    field[free]=factor.solve(load[free])
+    del factor
+    primal=float(np.max(abs(matrix@field[free]-load[free]))/max(1.,float(np.max(abs(load)))))
+    match=float(np.max(abs((field.T@rhs[:,:24]-response[times,:24])*1.e3)))
+    energies={k:[] for k in measures}
+    for j,it in enumerate(times):
+        theta=ports[it,i]
+        for which in modes:
+            boundary=(face(i,which)@field[:,j]).reshape(-1,3)
+            # The volume average and the energy are translation invariant.
+            target=(boundary-boundary.mean(axis=0)).ravel()
+            item=_patch_state(faces,which,target,theta)
+            item["gap_ue"]=abs(item["ue"]-float(histories[which][it,i]))
+            energies[which].append(item)
+        for key,relative in (("original",legacy),("objective",local)):
+            u=faces["lift"]@np.r_[theta,relative[it,i]]
+            b=faces["right"]@theta
+            e=float(.5*(u@(faces["K"]@u-2*b)+faces["thermal"]@(theta*theta)))
+            energies[key].append(dict(energy_pJ=e,ue=float(histories[key][it,i])))
+    record["boundary_strain_ue"]={k:histories[k] for k in modes}
+    record["comparison"]=dict(extrema=measures,energy_at_objective=energies,
+        rigid_um=rotated,old_rigid_um=old_rotated,face_rigid_ue=face_rotated,primal=primal,
+        direct_um=match,tilt_peak_urad=float(abs(slope).max()*1.e6/H),
+        tilt_span_urad=float(np.ptp(slope[1:],axis=0).max()*1.e6/H),
+        false_slip_nm=float(np.ptp(slope[1:],axis=0).max()*1000),
+        shear_span_nm=float(np.ptp(local[1:,:,:2],axis=0).max()*1000),
+        error_ptp_ue=float(np.ptp(strain[1:]-old[1:],axis=0).max()),
+        opening_span_nm=float(np.ptp(local[1:,:,2],axis=0).max()*1000))
+    return record

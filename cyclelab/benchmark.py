@@ -1,4 +1,5 @@
 LAYOUTS = ('interior', 'edge')
+FRAME_SPECS = {'base': [40.0, 16.0, 2, 1.0, False], 'fast': [20.0, 16.0, 2, 1.0, False], 'link': [40.0, 8.0, 2, 1.0, False], 'wide': [40.0, 16.0, 4, 1.0, False], 'energy': [40.0, 16.0, 2, 0.5, False], 'dynamic': [40.0, 16.0, 2, 1.0, True]}
 
 
 def _matrix_seed(case_lock, seed):
@@ -406,3 +407,583 @@ def _directed_price_check():
             wrap+=int(end>n)
             reverse+=int(any(old[t%n]!=old[(t-1)%n] for t in range(i+1,end)))
     return [checks,wrap,reverse]
+
+
+def _direct66(payload,power,*,diagnostic=False,layout="interior"):
+    """Direct independent thermal/elastic solution at the registered, aligned geometry."""
+    import numpy as np
+    from cyclelab.core.mechanics import build_patch,independent_solder_waveforms
+    from cyclelab.core.thermal import solve_periodic_fvm
+    plan=payload["work_plan"]
+    period,dx,dt=plan["grid"]
+    macro=payload["physics_definition"]["wluf-two-layouts"]
+    material=payload["physics_definition"]["wluf-corner"]["material_MPa_poisson_ppm_K"]
+    section=macro["section"]|dict(probe_um=plan.get("probe_um",48),probe_grid=plan.get("probe_grid",[]))
+    fill=plan.get("fill",macro["pilot_assumptions"]["effective_post_area_fraction"])
+    macro=macro|dict(section=section,pilot_assumptions=macro["pilot_assumptions"]|
+                     dict(effective_post_area_fraction=fill))
+    patch=payload["nominal_ports"]["patches"][0]
+    solid=build_patch(section,material,plan.get("cells",patch["cells_per_axis"]),
+                      plan.get("refine",patch["refinement"]),thermal_endpoint_pair=True,face_maps=diagnostic)
+    fixed=solid["coefficient"] if diagnostic else solid["endpoints"][1]
+    if power.shape!=(round(period/dt),2):
+        raise ValueError("Direct check changed the frame")
+    heat=solve_periodic_fvm(macro,layout,power,dt,dx_mm=dx,z_subdivisions=tuple(plan.get("layers",[4,2,2])),
+                            double_history=True,shift_equilibrium=period==20.)
+    local=independent_solder_waveforms(heat,macro,material,fixed,objective=True,
+                                      faces=solid if diagnostic else None)
+    y=local["strain_ue"]
+    stat=dict(closure_K=heat.diagnostics["closure_K"],cycle_gap_ue=float(np.max(abs(y[-1]-y[0]))),
+              energy_error=heat.diagnostics["energy_relative_error"],peak_K=float(max(heat.peak_K)),
+              elastic_error=local["elastic_residual"],steps=len(power),elements=local["solid_elements"],
+              dof=local["free_dof"],history_bytes=heat.rise_K.nbytes,
+              max_open_nm=float(np.max(np.abs(local["interface_opening_um"]))*1000),
+              fill=fill,depth=section["probe_um"],dx_mm=float(np.max(np.diff(heat.x_faces_mm))))
+    return local,stat,fixed
+
+
+def _recover_solid(pieces,samples):
+    import numpy as np
+    from numpy.polynomial.chebyshev import chebvander
+    history=np.empty((samples,8))
+    k=0
+    for n,terms in pieces:
+        if not 1<=n<=samples-k or not 1<=len(terms)<=min(n,24):
+            raise ValueError("Invalid response segment")
+        nodes=chebvander(np.linspace(-1,1,n),len(terms)-1)
+        history[k:k+n]=nodes@(np.asarray(terms,dtype=float)*2.**-47)
+        k+=n
+    if k!=samples or not np.isfinite(history).all():
+        raise ValueError("Incomplete response")
+    return history
+
+
+def _solid_transfer_convolution(powers,response):
+    """The (step,corner,input) response starts at the end of the driven step."""
+    import numpy as np
+    return np.fft.irfft(np.einsum("fci,bfi->bfc",np.fft.rfft(response,axis=0),
+                                  np.fft.rfft(powers,axis=1)),n=len(response),axis=1)
+
+
+def _cyclic_boolean_rows(basis):
+    """Eliminate the two directed variables in favor of a bit and its XOR.
+    A->B = (d + x_i - x_{i-1})/2 and the other edge has the opposite sign.
+    Channels first, with sample times along axis 1.
+    """
+    import numpy as np
+    n=(len(basis)-1)//3
+    if len(basis)!=3*n+1:
+        raise ArithmeticError("Expected directed edge incidence")
+    base,x,ab,ba=np.split(basis,[1,1+n,1+2*n])
+    shift=.5*(ab-ba)
+    rows=np.concatenate([base,x+shift-np.roll(shift,-1,axis=0),.5*(ab+ba)],axis=0)
+    return np.ascontiguousarray(rows.transpose(2,1,0))
+
+
+def _frame_basis(payload):
+    """Exact overlap with each thermal input cell. A slot holds one tensor
+    if the next operator is placed remotely. Logits stay at the controller.
+    """
+    import numpy as np
+    p=payload["work_plan"]
+    frame,gbps,bytes_per_element,pj,dynamic=FRAME_SPECS[p["scenario"]]
+    dt=p["grid"][2]
+    points=round(frame/dt)
+    ops=payload["trace"]["operations"]
+    n=len(ops)
+    power=np.zeros((1+3*n,points,2))
+    volume=[0]+[v[1]*bytes_per_element for v in ops[:-1]]
+    base=min(e/t for _,_,t,e in ops) if dynamic else 0.
+    ends=np.arange(1,points+1)*dt
+    clock=0.
+    fill=0.
+    def overlap(begin,stop):
+        return np.maximum(0.,np.minimum(ends,stop)-np.maximum(ends-dt,begin))/dt
+    for i,(_,_,t,e) in enumerate(ops):
+        slot=volume[i]/(gbps*1.e6)
+        if slot:
+            # bit * pJ/bit -> mJ. Split TX/RX energy on the two chiplets.
+            joules=volume[i]*8*pj*1.e-9
+            move=overlap(clock,clock+slot)*joules/(2*slot)
+            power[1+n+i]+=move[:,None]
+            power[1+2*n+i]+=move[:,None]
+            clock+=slot
+        if t<=0 or e<=0:
+            raise ValueError("Unmeasured service stage")
+        rate=e/t-base
+        work=overlap(clock,clock+t)*rate
+        power[0,:,0]+=work
+        power[1+i,:,0]-=work
+        power[1+i,:,1]+=work
+        clock+=t
+        fill+=e-t*base
+    if frame-clock<0 or abs(dt*power[0].sum()-fill)>1e-9:
+        raise ValueError("Infeasible fixed frame or lost energy")
+    if max(abs(power[i+1+n].sum()*dt-b*8*pj*1e-9) for i,b in enumerate(volume))>1e-10:
+        raise ArithmeticError("Link energy mismatch")
+    meta=dict(n=n,slack_ms=frame-clock,compute_ms=sum(row[2] for row in ops),
+              reserved_ms=sum(volume)/(gbps*1.e6),work_mJ=fill,common_W=base,max_tensor=max(volume),
+              full_traffic=sum(volume),gbps=gbps,pj=pj,frame=frame)
+    return power,volume,meta
+
+
+def _frame_initial(n,seed):
+    """Identical first population for every arm. Pin controller input and output."""
+    from random import Random
+    rng=Random(seed)
+    x=[0]
+    while len(x)<80:
+        w=rng.randrange(1<<(n-2))<<1
+        if w not in x:
+            x.append(w)
+    return x
+
+
+def _frame_vectors(masks,n):
+    import numpy as np
+    masks=np.asarray(masks,dtype=np.uint32)
+    col=np.arange(n,dtype=np.uint32)
+    if np.any(masks&1) or np.any(masks>>(n-1)):
+        raise ValueError("Controller placement changed")
+    x=(masks[:,None]>>col)&1
+    d=x ^ np.roll(x,1,axis=1)
+    return np.column_stack((np.ones(len(x)),x,d)),d.sum(axis=1).astype(int)
+
+
+def _frame_intervals(n):
+    from itertools import combinations
+    # Endpoints are edges before stages i and j. Bits i ... j-1 change.
+    masks=[(1<<j)-(1<<i) for i,j in combinations(range(1,n),2)]
+    if (len(set(masks))!=(n-1)*(n-2)//2 or any(
+            w&1 or w>>(n-1) or (w^(w<<1)).bit_count()!=2 for w in masks)):
+        raise ArithmeticError("Incomplete or unpinned two-transfer layer")
+    return masks
+
+
+def _frame_trajectory(rows,volume,seed,mode,initial,*,stop=16000):
+    """Search without the decision target or an exact front. Count unique waveforms."""
+    import numpy as np
+    from time import process_time_ns
+    from random import Random
+    from math import fsum
+    from hashlib import sha256
+    start=process_time_ns()
+    n=len(volume)
+    cap=(n-1)//2*2
+    w=n-2
+    rng=Random(seed)
+    samples=rows.reshape(-1,rows.shape[-1])
+    history={}
+    watch={}
+    labels=list(range(0,n,2))
+    curve=[]
+    best={}
+    elite={}
+    points=[]
+    hv=0.
+    stamp=sha256()
+    costs=dict(proposed=0,quotes=0,supports=0)
+    size=1_048_576//len(samples)
+    def score(masks):
+        nonlocal hv
+        z,k=_frame_vectors(masks,n)
+        byte=(z[:,n+1:]@volume).astype(int)
+        for i in range(0,len(masks),size):
+            waves=(z[i:i+size]@samples.T).reshape(-1,*rows.shape[:2])
+            ranges=np.ptp(waves,axis=2)
+            for j,y in enumerate(waves):
+                l=i+j
+                d,b,code=int(k[l]),int(byte[l]),int(masks[l])
+                corner=int(ranges[j].argmax())
+                v=float(ranges[j,corner])
+                if code in history or v<=0 or not np.isfinite(v):
+                    raise ArithmeticError("Invalid unique evaluation")
+                stamp.update(code.to_bytes(4,"little"))
+                history[code]=(d,v,b)
+                if mode in ("affine","local"):
+                    pool=elite.setdefault(d,[])
+                    if len(pool)<4 or v<=pool[-1][0]:
+                        pool.append((v,code))
+                        pool.sort()
+                        del pool[4:]
+                if d not in best or (v,b,code)<best[d]:
+                    best[d]=(v,b,code)
+                    if mode=="affine":
+                        for a in np.argsort(-ranges[j],kind="stable")[:2]:
+                            u,t=int(y[a].argmax()),int(y[a].argmin())
+                            watch[int(a),u,t]=rows[a,u]-rows[a,t]
+                    height=hv=0.
+                    for width in labels:
+                        if width in best:
+                            height=max(height,1.1-best[width][0]/best[0][0])
+                        hv+=height*(2/cap if width<cap else .1)
+                curve.append(hv)
+                if len(history) in (4000,16000):
+                    points.append(dict(nfe=len(history),cpu_ns=process_time_ns()-start,final_hv=hv,
+                        hv_auc=fsum(curve)/len(curve),ledger_sha256=stamp.hexdigest(),
+                        layers=[[d,*best[d]] for d in sorted(best)]))
+    if mode=="nsga2":
+        from pymoo.algorithms.moo.nsga2 import NSGA2
+        from pymoo.core.problem import Problem
+        from pymoo.operators.crossover.pntx import TwoPointCrossover
+        from pymoo.operators.mutation.bitflip import BitflipMutation
+        bits=1<<np.arange(1,n-1)
+        matrix=(np.array(initial)[:,None]&bits)!=0
+        nsga=NSGA2(pop_size=len(initial),sampling=matrix,crossover=TwoPointCrossover(prob=.9),
+               mutation=BitflipMutation(prob=1.,prob_var=1./w),eliminate_duplicates=True)
+        nsga.setup(Problem(n_var=w,n_obj=2,xl=0,xu=1,vtype=bool),seed=seed,
+                   termination=("n_gen",50000),verbose=False)
+        for _ in range(50000):
+            pop=nsga.ask()
+            if pop is None or not len(pop):
+                raise ArithmeticError("Exhausted evolutionary population")
+            words=(pop.get("X").astype(int)@bits).tolist()
+            new=[u for u in dict.fromkeys(words) if u not in history]
+            costs["proposed"]+=len(words)
+            if new:
+                score(new[:stop-len(history)])
+            if len(history)==stop:
+                break
+            pop.set("F",np.array([[history[m][0],history[m][1]] for m in words],dtype=float))
+            nsga.tell(infills=pop)
+    else:
+        score(initial)
+        costs["proposed"]+=len(initial)
+        if mode in ("affine","local"):
+            # Close k=2, then modify one interval, a pair, or splice two
+            # measured elites. The local comparator skips only affine ranking.
+            moves=_frame_intervals(n)
+            low=[v for v in moves if v not in history]
+            costs["proposed"]+=len(moves)
+            score(low)
+        while len(history)<stop:
+            take=min(80,stop-len(history))
+            if mode=="sample":
+                offered={}
+                while len(offered)<take:
+                    v=rng.randrange(1<<w)<<1
+                    costs["proposed"]+=1
+                    if v not in history:
+                        offered[v]=None
+                score(list(offered))
+                continue
+            parents=[word for k in sorted(elite) for _,word in elite[k]]
+            offer={}
+            for t in range(4096):
+                base=rng.choice(parents)
+                change=rng.choice(moves)
+                if t%3==1:
+                    change^=rng.choice(moves)
+                if t%3==2:
+                    change&=base^rng.choice(parents)
+                word=base^change
+                if word not in history:
+                    offer[word]=None
+            costs["proposed"]+=4096
+            while len(offer)<4*take:
+                v=rng.randrange(1<<w)<<1
+                costs["proposed"]+=1
+                if v not in history:
+                    offer[v]=None
+            words=list(offer)
+            z,d=_frame_vectors(words,n)
+            if mode=="affine":
+                cuts=np.array(list(watch.values()))
+                costs["quotes"]+=len(words)
+                costs["supports"]=len(cuts)
+                bound=np.max(np.abs(z@cuts.T),axis=1)
+            else:
+                bound=np.zeros(len(words))
+            order=np.lexsort((np.arange(len(words)),bound,d))
+            # Round-robin layers, sorting each layer only by observable witnesses.
+            ranks=np.arange(len(d))
+            pos=np.repeat(np.cumsum(np.bincount(d))-np.bincount(d),np.bincount(d))
+            perlayer=ranks-pos
+            order=order[np.argsort(perlayer,kind="stable")[:take]]
+            score([words[int(t)] for t in order])
+    if len(history)!=stop or list(history)[:80]!=initial or len(points)!=(1 if stop==4000 else 2):
+        raise ArithmeticError("Changed evaluation budget or start")
+    return dict(points=points,counts=costs,cpu_ns=process_time_ns()-start),history
+
+
+def _guide_start66(n,seed,pinned):
+    if pinned:
+        return _frame_initial(n,seed)
+    from random import Random
+    rng=Random(seed)
+    init=_matrix_start(n,seed).split(":")[1]
+    base=sum(int(t=="B")<<i for i,t in enumerate(init))
+    items={base:None,0:None,(1<<n)-1:None}
+    while len(items)<80:
+        k=2*rng.randint(1,n//4)
+        boundaries=set(rng.sample(range(n),k))
+        bit=rng.randrange(2)
+        mask=0
+        for j in range(n):
+            bit^=int(j in boundaries)
+            mask|=bit<<j
+        items[mask]=None
+    return list(items)
+
+
+def _code_rows66(words,n,pinned):
+    import numpy as np
+    if pinned:
+        return _frame_vectors(words,n)
+    w=np.array(words,dtype=np.uint64)
+    x=(w[:,None]>>np.arange(n,dtype=np.uint64))&1
+    d=x^np.roll(x,1,axis=1)
+    return np.column_stack((np.ones(len(w)),x,d)),d.sum(axis=1).astype(int)
+
+
+def _compact_sky66(table):
+    """Emit all cost pairs at which the best continuous response decreases.
+    No threshold or solution of a reference problem enters this summary.
+    """
+    keep=[]
+    for y,k,b,u in sorted((y,k,b,u) for u,(k,y,b) in table.items()):
+        if not any(q<=k and r<=b for q,r,_,_ in keep):
+            keep.append((k,b,y,u))
+    return keep
+
+
+def _guide_search66(rows,seed,initial,mode,*,volume=None):
+    """Select from a common move library with online supports and observed aspiration levels.
+    Neither a requested strain cap nor a ground-truth decision is available here.
+    """
+    from time import process_time_ns
+    from itertools import combinations
+    from hashlib import sha256
+    import numpy as np
+    begin=process_time_ns()
+    pinned=volume is not None
+    price=mode!="unpriced"
+    use_bytes=pinned and mode!="count"
+    mate=mode!="one-parent"
+    n=(rows.shape[-1]-1)//2
+    max_k=(n-1)//2*2 if pinned else n//2
+    full=(1<<n)-1
+    seen={}
+    support={}
+    leading={}
+    samples=rows.reshape(-1,2*n+1)
+    chunk=max(2,786432//len(samples))
+    gen=np.random.default_rng(seed)
+    log=sha256()
+    measured={}
+    per_layer={}
+    candidate_count=quoted=crossed=guided=size_priced=0
+    size_compared=size_changed=0
+    def eval_batch(words):
+        z,counts=_code_rows66(words,n,pinned)
+        if counts.max()>max_k:
+            raise ArithmeticError("Transfer cap changed")
+        cost=(z[:,n+1:]@volume).astype(int) if pinned else np.zeros(len(words),int)
+        for off in range(0,len(words),chunk):
+            waves=(z[off:off+chunk]@samples.T).reshape(-1,*rows.shape[:2])
+            amp=np.ptp(waves,axis=2)
+            for i,wave in enumerate(waves):
+                k,b,u=int(counts[off+i]),int(cost[off+i]),int(words[off+i])
+                y=float(amp[i].max())
+                if u in seen or not 0<y<1.e7:
+                    raise ArithmeticError("Repeated or invalid physical evaluation")
+                seen[u]=(k,y,b)
+                log.update(u.to_bytes(8,"little"))
+                candidates=per_layer.setdefault(k,[])
+                if len(candidates)<4 or y<=candidates[-1][0]:
+                    candidates.append((y,u))
+                    candidates.sort()
+                    del candidates[4:]
+                advance=k not in measured or y<measured[k][0]
+                if advance:
+                    measured[k]=(y,u)
+                if price:
+                    # Two most active corners at every evaluated word. Ties are deterministic.
+                    for column,a in enumerate(np.argsort(-amp[i],kind="stable")[:2]):
+                        hi,lo=int(wave[a].argmax()),int(wave[a].argmin())
+                        key=(int(a),hi,lo)
+                        if hi!=lo and key not in support:
+                            support[key]=rows[a,hi]-rows[a,lo]
+                        if advance and hi!=lo:
+                            leading[k,column]=key
+    eval_batch(initial)
+    moves=np.array(_frame_intervals(n) if pinned else
+             [(1<<b)-(1<<a) for a,b in combinations(range(n),2)],dtype=np.uint64)
+    if pinned:
+        eval_batch([int(y) for y in moves if int(y) not in seen])
+    # The four-boundary stencil changes two disjoint intervals. On the chain its
+    # full size is <= 10,626. On a longer ring sample from this stencil instead.
+    if pinned:
+        wide=np.array([((1<<b)-(1<<a))|((1<<d)-(1<<c))
+                       for a,b,c,d in combinations(range(1,n),4)],dtype=np.uint64)
+    step=0
+    while len(seen)<4000:
+        take=min(64,4000-len(seen))
+        leaders=[u for k in sorted(per_layer) for _,u in per_layer[k]]
+        global_y,global_u=min(measured.values())
+        zero=measured[0][0]
+        # Both cues use only the range measured so far, including under each ablation.
+        levels=[zero+rho*(global_y-zero) for rho in (.90,.95)]
+        focus=[global_u]
+        if pinned:
+            for level in levels:
+                eligible=[(k,b if use_bytes else 0,y,u) for u,(k,y,b) in seen.items() if y<=level+1.e-6]
+                if eligible:
+                    low=min(eligible)[-1]
+                    cheap=min(eligible,key=lambda x:(x[1],x[0],x[2],x[3]))[-1] if use_bytes else global_u
+                    focus.extend([low,cheap])
+                    leaders.extend([low,cheap])
+        ranked=sorted(measured)
+        active=ranked[step%len(ranked)]
+        parent=focus[step%len(focus)] if pinned else measured[active][1]
+        pool=np.array(leaders,dtype=np.uint64)
+        # The same number of proposals and the same random index streams in
+        # each arm. All differing parents are consequences of earlier decisions.
+        count=4096
+        roots=gen.choice(pool,count)
+        first=gen.choice(moves,count)
+        second=gen.choice(moves,count)
+        donors=gen.choice(pool,count)
+        change=first.copy()
+        change[1::3]^=second[1::3]
+        if mate:
+            change[2::3]&=roots[2::3]^donors[2::3]
+            crossed+=int(np.count_nonzero(change[2::3]))
+        else:
+            change[2::3]^=second[2::3]
+        offered=[roots^change]
+        if pinned:
+            offered.extend((wide^np.uint64(parent),moves^np.uint64(parent)))
+        else:
+            for u in (parent,global_u,measured[ranked[(step+len(ranked)//2)%len(ranked)]][1]):
+                offered.extend((moves^np.uint64(u),moves^np.uint64(full^u)))
+            # Sample a larger neighborhood around an observed layer leader.
+            offered.append(np.uint64(parent)^gen.choice(moves,count)^gen.choice(moves,count))
+        ids=np.concatenate(offered)
+        candidate_count+=len(ids)
+        # Preserve seed-specific encounter order among duplicate proposals.
+        masks=list(dict.fromkeys(u for u in ids.tolist() if u not in seen))
+        z,d=_code_rows66(masks,n,pinned)
+        ok=d<=max_k
+        u=np.array(masks,dtype=np.uint64)[ok]
+        z=z[ok]; d=d[ok]
+        if len(d)<take:
+            raise ArithmeticError("Insufficient distinct offers")
+        tie=gen.permutation(len(d))
+        if price:
+            # At most 80 leader and recent price rows per batch. All are
+            # necessary lower bounds, never used as actual evaluations.
+            keys=dict.fromkeys([*leading.values(),*reversed(support)])
+            bank=np.array([support[t] for t in list(keys)[:80]])
+            lb=np.max(np.abs(z@bank.T),axis=1)
+            quoted+=len(d)
+        else:
+            lb=np.zeros(len(d))
+        by_layer=np.lexsort((tie,lb,d))
+        sizes=np.bincount(d)
+        offset=np.repeat(np.cumsum(sizes)-sizes,sizes)
+        within=np.arange(len(d))-offset
+        layered=by_layer[np.argsort(within,kind="stable")]
+        orders=[layered,np.lexsort((tie,lb))]
+        if pinned:
+            b=(z[:,n+1:]@volume).astype(int) if use_bytes else np.zeros(len(u),int)
+            for level in levels:
+                ok=lb<=level+1.e-6
+                # Prefer smaller cost at equal admissibility, then the tighter bound.
+                orders.extend((np.lexsort((tie,lb,b,d,~ok)),np.lexsort((tie,lb,d,b,~ok))))
+                if use_bytes:
+                    size_priced+=int(ok.sum())
+        else:
+            # Rank by potential improvement at each measured layer. Preserve a
+            # balanced prefix even when many layers have similar lower bounds.
+            incumbent=np.array([measured[k][0] if k in measured else zero for k in range(max_k+1)])
+            orders.append(np.lexsort((tie,lb-incumbent[d])))
+            orders.append(layered)
+        chosen={}
+        for batch in zip(*orders):
+            for col,t in enumerate(batch):
+                j=int(u[t])
+                if j not in chosen:
+                    chosen[j]=None
+                    guided+=int(price and col==0)
+                if len(chosen)==take:
+                    break
+            if len(chosen)==take:
+                break
+        if use_bytes:
+            # A price comparison is performed for every offered word even
+            # when none falls below the current online aspiration. Hold
+            # parents, estimates and random tie order fixed for this audit.
+            size_compared+=len(u)*len(levels)
+            counterfactual={}
+            no_size=orders[:2]
+            for level in levels:
+                off=lb>level+1.e-6
+                no_size.extend((np.lexsort((tie,lb,d,off)),np.lexsort((tie,lb,d,off))))
+            for batch in zip(*no_size):
+                for t in batch:
+                    counterfactual[int(u[t])]=None
+                    if len(counterfactual)==take:
+                        break
+                if len(counterfactual)==take:
+                    break
+            size_changed+=len(chosen.keys()-counterfactual.keys())
+        eval_batch(list(chosen))
+        step+=1
+    if len(seen)!=4000 or list(seen)[:80]!=initial:
+        raise ArithmeticError("Changed the registered population or count")
+    return dict(cpu_ns=process_time_ns()-begin,proposals=candidate_count,quoted=quoted,rows=len(support),
+                size_priced=size_priced,size_compared=size_compared,size_changed=size_changed,
+                crossed=crossed,guided=guided,ledger=log.hexdigest()),seen
+
+
+def _neighbor_nsga66(rows,seed,initial,volume):
+    """Direct NSGA-II with all stated objectives, identical inputs and evaluation cost."""
+    import numpy as np
+    from pymoo.algorithms.moo.nsga2 import NSGA2
+    from pymoo.core.problem import Problem
+    from pymoo.operators.crossover.pntx import TwoPointCrossover
+    from pymoo.operators.mutation.bitflip import BitflipMutation
+    from time import process_time_ns
+    from hashlib import sha256
+    start=process_time_ns()
+    pinned=volume is not None
+    n=(rows.shape[-1]-1)//2
+    mask=1<<np.arange(1,n-1,dtype=np.int64) if pinned else 1<<np.arange(n,dtype=np.int64)
+    m=3 if pinned else 2
+    x=(np.array(initial,dtype=np.int64)[:,None]&mask)!=0
+    alg=NSGA2(pop_size=len(initial),sampling=x,crossover=TwoPointCrossover(prob=.9),
+               mutation=BitflipMutation(prob=1.,prob_var=1./len(mask)),eliminate_duplicates=True)
+    alg.setup(Problem(n_var=len(mask),n_obj=m,xl=0,xu=1,vtype=bool),seed=seed,termination=("n_gen",50000),verbose=False)
+    seen={}
+    attempts=0
+    h=sha256()
+    samples=rows.reshape(-1,rows.shape[-1])
+    for _ in range(50000):
+        pop=alg.ask()
+        if pop is None or not len(pop):
+            raise ArithmeticError("No valid population at the 4000 count")
+        words=(pop.get("X").astype(np.int64)@mask).tolist()
+        attempts+=len(words)
+        new=[u for u in dict.fromkeys(words) if u not in seen and (pinned or
+            (u^(((u<<1)&((1<<n)-1))|(u>>(n-1)))).bit_count()<=n//2)][:4000-len(seen)]
+        if new:
+            vectors,k=_code_rows66(new,n,pinned)
+            b=(vectors[:,n+1:]@volume).astype(int) if pinned else np.zeros(len(new),int)
+            for j in range(0,len(new),32):
+                wave=(vectors[j:j+32]@samples.T).reshape(-1,*rows.shape[:2])
+                y=np.max(np.ptp(wave,axis=2),axis=1)
+                for i,v in enumerate(y,j):
+                    h.update(int(new[i]).to_bytes(8,"little"))
+                    seen[new[i]]=(int(k[i]),float(v),int(b[i]))
+        if len(seen)==4000:
+            break
+        # Illegal 48-task assignments are dominated, consume no physical call.
+        pop.set("F",np.asarray([seen.get(u,(n,1.e8,0))[:m] for u in words],float))
+        alg.tell(infills=pop)
+    # pymoo can return the original population in a different order. It has
+    # to be the same set of complete assignments before any update.
+    if len(seen)!=4000 or set(list(seen)[:80])!=set(initial):
+        raise ArithmeticError("Different population or scoring budget")
+    return dict(cpu_ns=process_time_ns()-start,proposals=attempts,quoted=0,rows=0,
+                size_priced=0,crossed=0,guided=0,ledger=h.hexdigest()),seen

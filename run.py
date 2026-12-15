@@ -248,6 +248,45 @@ def profiles(p, load_name):
                                   power_scale=1. if nominal else swing_scale(p["case"]))
 
 
+def revised_solid(p):
+    """Direct high-swing solve for the exact word whose minimum is checked by verify.py."""
+    import numpy as np
+    from cyclelab.benchmark import _direct66, _recover_solid, _solid_transfer_convolution
+    from cyclelab.opt.contract import schedule
+    from verify import _service_ticks
+    event = load("evaluation/followup.json.xz")["revision66"]["star14"]
+    ref = event.get("sample")
+    check(ref and ref["case"] == p["case"] and ref["candidate"] == "interior:" + event["claim"]["word"],
+          "A joint witness with a matched direct sample is required")
+    _service_ticks(p["trace"])
+    q = profiles(p, "swing")
+    check(q["power_scale"] == ref["scale"] == 6 and ref["grid"] == [640,.425,.25],
+          "Representative load or grid changed")
+    assignment = tuple("AB".index(bit) for bit in event["claim"]["word"])
+    power, service = schedule(q["trace"], assignment, ref["grid"][2])
+    energy = float(power.sum() * ref["grid"][2] * .001)
+    check(service["migrations_per_period"] == ref["switches"] and abs(energy-ref["energy_J"]) <= 1e-8,
+          "Transfer count or input energy changed")
+    local, stats, _ = _direct66(q | {"work_plan": {"grid":ref["grid"]}}, power)
+    check(stats["steps"] == 2560 and stats["closure_K"] <= 1e-8 and stats["cycle_gap_ue"] <= 1e-6 and
+          stats["energy_error"] <= 1e-8 and stats["elastic_error"] <= 1e-7, "Direct residuals")
+    tensor = np.asarray(ref["tensor"])
+    quad = (local["probe_K"][1:] @ tensor[:3] + local["motion_um"][1:] @ tensor[3:]) * 1e6
+    result = dict(candidate=ref["candidate"], grid=ref["grid"], k=ref["switches"], energy_J=energy,
+                  physics=stats, peak_delta_K=stats["peak_K"]-ref["peak_K"])
+    for order, wave, field in (("Q1",local["strain_ue"][1:],"per_corner_range"),("Q2",quad,"quadratic_range")):
+        chips = event["pulses"][order+"/swing"]["chips"]
+        impulses = np.stack([_recover_solid(chip,len(power)) for chip in chips],axis=-1)
+        predicted = _solid_transfer_convolution(power[None,:,:],impulses)[0]
+        error = float(np.max(abs(wave-predicted)))
+        span = np.ptp(wave,axis=0)
+        delta = float(np.max(abs(span-ref[field])))
+        check(error <= 1e-6 and delta <= 1e-6, order+" direct history or corner range changed")
+        result[order] = dict(by_corner_ue=span.tolist(), strain_ue=float(span.max()),
+                             history_error_ue=error, archived_range_error_ue=delta)
+    return result
+
+
 def solid(p, candidate, grid, nominal):
     """Independent three-dimensional finite-volume heat solve and elastic solid replay."""
     import numpy as np
@@ -449,12 +488,70 @@ def campaigns():
         yield ["resolution", row["case"], "--partition", key]
 
 
+def guide(a):
+    """Rebuild one 4K skyline, then compare it with the archived arm."""
+    import numpy as np
+    from cyclelab import benchmark as b
+    from cyclelab.opt.affine import power_basis
+    from verify import _measure_front
+    study = load("evaluation/revision.json.xz")
+    packet = load("evaluation/followup.json.xz")
+    chain = a.case in study["networks"]
+    if chain:
+        profile = a.scenario or "base"
+        check(profile in packet["specs"] and packet["specs"] == b.FRAME_SPECS, "Unknown FBNet profile")
+        trial = study["networks"][a.case]["runs"][profile][a.seed-7101]
+    else:
+        check(a.case in study["solids"] and a.scenario is None, "Select a held-out 48-task case")
+        trial = study["solids"][a.case]["runs"][a.seed-7101]
+    check(a.arm in trial["arms"] and trial["seed"]==a.seed, "Available arms: "+", ".join(trial["arms"]))
+
+    # Build only the physical model before optimization. No decision threshold,
+    # archived candidate or enumerated optimum is passed into the methods.
+    if chain:
+        ops = [packet["operators"][i] for i in packet["chains"][a.case]]
+        n = len(ops)
+        plan = dict(scenario=profile,grid=[40.,.425,.015625])
+        power,volume,_ = b._frame_basis(dict(trace=dict(operations=ops),work_plan=plan))
+        impulses = study["fine"]
+    else:
+        q = profiles(pulse(a.case,a.seed),"swing")
+        check(q["power_scale"]==6 and q["task_count"]==48, "High-swing plate changed")
+        n,volume = 48,None
+        power = power_basis(q["trace"],.25)
+        impulses = packet["revision66"]["star14"]["pulses"]["Q1/swing"]["chips"]
+    kernel = np.stack([b._recover_solid(v,2560) for v in impulses],axis=-1)
+    kernel = kernel.reshape(-1,power.shape[1],8,2).sum(axis=0)
+    rows = b._cyclic_boolean_rows(b._solid_transfer_convolution(power,kernel))
+    seed = trial["solver_seed"]
+    initial = b._guide_start66(n,seed,chain)
+    if a.arm in ("nsga3d","nsga-direct"):
+        meta,seen = b._neighbor_nsga66(rows,seed,initial,volume)
+    elif chain and a.arm in ("affine","local","nsga2","sample"):
+        meta,seen = b._frame_trajectory(rows,volume,seed,a.arm,initial,stop=4000)
+    else:
+        meta,seen = b._guide_search66(rows,seed,initial,a.arm,volume=volume)
+    check(len(seen)==4000 and set(list(seen)[:80])==set(initial), "Unexpected count or first batch")
+    front = b._compact_sky66(seen)
+    z,k = b._code_rows66([p[3] for p in front],n,chain)
+    gap = max(abs(float(np.ptp(rows@v,axis=1).max())-p[2]) for v,p in zip(z,front,strict=True))
+    check(gap<=1e-7 and max(k)<=((n-1)//2*2 if chain else 24), "Skyline replay mismatch")
+    result = sorted((k,b,y,"".join("AB"[(u>>j)&1] for j in range(n))) for k,b,y,u in front)
+    archived = _measure_front(trial["arms"][a.arm],volume)
+    matches = len(result)==len(archived) and all(
+        (k,v,w)==(i,j,u) and abs(y-z)<=1e-7 for (k,v,y,w),(i,j,z,u) in zip(result,archived))
+    return dict(nfe=len(seen),cpu_ns=meta["cpu_ns"],replay_error=gap,agrees_with_archived_front=matches,
+                skyline=[dict(k=k,moved_bytes=v,strain_ue=y,word=w) for k,v,y,w in result])
+
+
 def evaluate(a):
     import gc
     from time import process_time_ns
     from cyclelab.opt.search import PhysicalOracle, rank_work_neighbors
     p = pulse(a.case,a.seed) | {"seed": a.seed}
     row = CASES[a.case]
+    if a.revised:
+        return revised_solid(p)
     if a.op == "peak":
         from cyclelab.benchmark import _independent_peak_search
         check(row["panel"] in MATRIX,"Peak comparison needs a development or held-out calendar")
@@ -566,10 +663,11 @@ def evaluate(a):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("op", choices=("list","matrix","coupon","patch","search","peak","timed","scale","proof",
+    parser.add_argument("op", choices=("list","matrix","coupon","patch","search","peak","timed","scale","proof","guide",
                                       "exclude","screen","solid","pool","material","nonlinear","sample",
                                       "single-rate","joint","constants","perturb","resolution"))
-    parser.add_argument("case",nargs="?",choices=sorted(CASES))
+    parser.add_argument("case",nargs="?")
+    parser.add_argument("--scenario",help="FBNet guide profile (base, fast, link, wide, energy or dynamic)")
     parser.add_argument("--seed",type=int,default=7101)
     parser.add_argument("--arm",default="full")
     parser.add_argument("--nodes",type=int,choices=(48,500,5000),default=48)
@@ -580,8 +678,18 @@ def main():
     parser.add_argument("--candidate")
     parser.add_argument("--load",choices=("nominal","swing"),default="swing")
     parser.add_argument("--grid",choices=tuple(MODEL["solid_grids"]))
+    parser.add_argument("--revised",action="store_true",help="Rebuild the STAR 14 joint witness under high swing")
     a = parser.parse_args()
-    if a.op != "resolution" and a.grid is None:
+    if a.op=="guide":
+        if (not a.case or not 7101<=a.seed<=7110 or a.revised or a.grid is not None or a.candidate is not None
+                or a.load!="swing" or a.prefix_only or a.nodes!=48 or a.partition is not None):
+            parser.error("guide uses the registered 4K protocol. Choose a case, arm, seed and optional FBNet scenario")
+    elif a.scenario is not None or a.case is not None and a.case not in CASES:
+        parser.error("Choose a calendar in run.py list. --scenario belongs to guide")
+    if a.revised and (a.op!="solid" or a.case!="wf-star-fresh-14-48" or a.seed!=7101 or
+                      a.load!="swing" or a.candidate is not None or a.grid is not None):
+        parser.error("--revised fixes the STAR 14 solid sample, swing profile, assignment and grid")
+    if not a.revised and a.op not in ("resolution","guide") and a.grid is None:
         a.grid = "time-fine"
     verify_files()
     if a.op=="list":
@@ -599,12 +707,13 @@ def main():
         parser.error("Choose a case from 'python run.py list'.")
     if a.op!="search" and (a.nodes!=48 or a.prefix_only):
         parser.error("The node and prefix studies require search.")
-    result = evaluate(a)
+    result = guide(a) if a.op=="guide" else evaluate(a)
     def convert(x):
         if hasattr(x,"tolist"):
             return x.tolist()
         raise TypeError(type(x).__name__)
-    print(json.dumps(dict(request=vars(a),result=result),allow_nan=False,default=convert))
+    request = {k:v for k,v in vars(a).items() if k not in ("revised","scenario") or v}
+    print(json.dumps(dict(request=request,result=result),allow_nan=False,default=convert))
     if any(not r.get("completed",True) for r in result.get("arms",{}).values()):
         raise SystemExit(2)
 
