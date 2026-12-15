@@ -500,7 +500,8 @@ def _collocation_peak(start, stage, end):
     return max(float(np.max(start)), float(np.max(end)), float(np.max(turning, initial=-math.inf)))
 
 
-def solve_periodic_fvm(experiment, layout, power_W, dt_ms, *, dx_mm, z_subdivisions=(4, 2, 2), capacity_scale=1.):
+def solve_periodic_fvm(experiment, layout, power_W, dt_ms, *, dx_mm, z_subdivisions=(4, 2, 2), capacity_scale=1., double_history=False,
+                       shift_equilibrium=False):
     """Independent 3D finite volumes and two-stage, third-order Radau IIA.
 
     The inputs are one period of piecewise-constant chip powers in W, one row
@@ -607,12 +608,25 @@ def solve_periodic_fvm(experiment, layout, power_W, dt_ms, *, dx_mm, z_subdivisi
             state = end
         return state, heat_loss, peaks
 
-    driven_end, _, _ = advance(np.zeros(capacity.size), driven=True)
+    center = np.zeros(capacity.size)
+    if shift_equilibrium:
+        # Solve for the AC correction about a fixed equilibrium. For the full
+        # affine period map F(s)=Ps+b, (I-P)u=F(center)-center is equivalent
+        # to F(center+u)=center+u. Do not center the physical input or history.
+        watts = np.einsum("c,cn->n", power.mean(axis=0), source_weights)
+        center = splu(matrix.tocsc(), permc_spec="MMD_AT_PLUS_A").solve(watts)
+        if not np.isfinite(center).all() or np.max(abs(matrix@center-watts))>1.e-10:
+            raise ArithmeticError("Invalid equilibrium in the shifted period solve")
+    driven_end, _, _ = advance(center, driven=True)
     cycle = LinearOperator(matrix.shape, matvec=lambda initial: initial-advance(initial, driven=False)[0], dtype=float)
-    initial, status = gmres(cycle, driven_end, rtol=0., atol=1e-9, restart=12, maxiter=3)
+    if shift_equilibrium:
+        correction, status = gmres(cycle, driven_end-center, rtol=0., atol=1e-11, restart=48, maxiter=2)
+        initial = center+correction
+    else:
+        initial, status = gmres(cycle, driven_end, rtol=0., atol=1e-11 if double_history else 1e-9, restart=12, maxiter=3)
     if status:
         raise ArithmeticError(f"Radau IIA periodic solve failed with GMRES status {status}")
-    history = np.empty((len(power)+1, *volume.shape), dtype=np.float32)
+    history = np.empty((len(power)+1, *volume.shape), dtype=np.float64 if double_history else np.float32)
     end, heat_loss, peaks = advance(initial, driven=True, history=history)
     input_energy = float(dt*power.sum())
     storage = float(capacity @ (end-initial))

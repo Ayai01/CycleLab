@@ -1,3 +1,4 @@
+from hashlib import sha256
 from itertools import islice
 from math import inf, isfinite
 from random import Random
@@ -78,6 +79,12 @@ def _highs_repair(movement, lower, upper, cuts, center, free, forbidden, cap, ta
         require(solver.setOptionValue(option, value), option)
     if seconds is not None:
         require(solver.setOptionValue("time_limit", seconds), "time_limit")
+    probe_run=node_trial is not None and node_trial.get("mode")=="probe"
+    if probe_run:
+        if not node_trial["presolve"]:
+            require(solver.setOptionValue("presolve","off"), "presolve")
+        require(solver.setOptionValue("log_to_console",False),"quiet diagnostics")
+        require(solver.setOptionValue("output_flag",True),"diagnostic flags")
     objective = np.r_[np.zeros(width-1), 1.]
     if target is not None:
         # Optimize diverse feasible assignments under the same explicit target.
@@ -97,11 +104,24 @@ def _highs_repair(movement, lower, upper, cuts, center, free, forbidden, cap, ta
         return tuple(bits)
 
     def callback(_kind, _message, out, _in, _data):
+        if probe_run and int(_kind)==int(_core.cb.HighsCallbackType.kCallbackLogging):
+            line=_message.lower()
+            if any(s in line for s in ("error","failed","warning","inconsistent","violat","numerical")):
+                hit=[t for t in ("presolve","postsolve","basis","bound","matrix","singular","error","warning",
+                    "failed","infeasib","inconsistent","violat","integral","numerical","residual","tolerance",
+                    "coefficient","unbounded","solution","domain","objective","mip","simplex","relax","scal") if t in line]
+                flags=node_trial.setdefault("flags",[])
+                if hit not in flags and len(flags)<8:
+                    flags.append(hit)
+            return
         if len(proposals) < 15:
             proposals.setdefault(assignment(out.mip_solution), None)
 
-    if callbacks:
+    if callbacks or probe_run:
         require(solver.setCallback(callback, None), "callback registration")
+    if probe_run:
+        require(solver.startCallback(_core.cb.HighsCallbackType.kCallbackLogging), "diagnostic callback")
+    if callbacks:
         require(solver.startCallback(_core.cb.HighsCallbackType.kCallbackMipSolution), "solution callback")
     try:
         if fixture:
@@ -127,12 +147,37 @@ def _highs_repair(movement, lower, upper, cuts, center, free, forbidden, cap, ta
         node_trial["peak"]=max(count,node_trial["peak"])
         node_trial["over48"]+=int(count>48)
         node_trial["at_limit"]+=int(count>=node_trial["limit"])
+    if probe_run:
+        node_trial["outcome"]=str(solver.getModelStatus())
     failure = str(solver.getModelStatus()) if status == _core.HighsStatus.kError else None
     if failure is None:
         solution = solver.getSolution()
         if solution.value_valid and solver.getInfo().primal_solution_status == int(_core.kSolutionStatusFeasible):
             proposals.setdefault(assignment(solution.col_value), None)
-    if callbacks:
+    if failure is not None and node_trial is not None and node_trial.get("mode") in ("inspect","fallback"):
+        from hashlib import sha256
+        if len(node_trial["faults"])>=16:
+            raise ArithmeticError("Unexpected frequency of MIP solve errors")
+        fingerprint=sha256()
+        for field in (matrix.indptr,matrix.indices,matrix.data,lo,hi,objective,np.asarray([seed,cap,target or 0.])):
+            fingerprint.update(np.ascontiguousarray(field).tobytes())
+        detail=dict(call=node_trial["calls"],matrix_sha256=fingerprint.hexdigest(),seed=seed,cap=cap,
+             target=target,failed=failure,dimension=[int(x) for x in matrix.shape],original_found=len(proposals),
+             tests={})
+        for label,use_cb,presolve,limit in (("repeat",True,True,500),("more_nodes",True,True,5000),
+                                            ("silent",False,True,500),("unpresolved",True,False,500)):
+            probe=dict(mode="probe",limit=limit,presolve=presolve,calls=0,nodes=0,peak=0,unreported=0,
+                       over48=0,at_limit=0)
+            fresh,why,retry=_highs_repair(movement,lower,upper,cuts,center,free,forbidden,cap,target,seed,
+                                        recover=True,callbacks=use_cb,node_trial=probe)
+            detail["tests"][label]=dict(failure=why,retry=retry,found=len(fresh),status=probe.get("outcome"),
+                       nodes=probe["nodes"],unreported=probe["unreported"],flags=probe.get("flags",[]))
+            if label=="unpresolved" and node_trial["mode"]=="fallback" and not why:
+                for x in fresh:
+                    proposals.setdefault(x,None)
+        detail["returned"]=len(proposals)
+        node_trial["faults"].append(detail)
+    if callbacks or probe_run:
         require(solver.setCallback(None, None), "callback cleanup")
     return list(proposals), failure, False
 
@@ -181,7 +226,7 @@ def _scip_repair(movement, lower, upper, cuts, center, free, forbidden, cap, _ta
 
 
 def solve_waveform_fixed_nfe(oracle, start, seed, budget, method, *, seconds=None, baseline_repair=None, cpu_probe=None,
-                             node_trial=None):
+                             node_trial=None, terminal_ledger=False):
     """Search bounded integer neighborhoods using recent valid waveform cuts."""
     from collections import deque
 
@@ -194,6 +239,9 @@ def solve_waveform_fixed_nfe(oracle, start, seed, budget, method, *, seconds=Non
             or node_trial["limit"] not in (500,5000) or baseline_repair!="repair"):
         raise ValueError("Node sensitivity requires the original 16K prefix policy")
     multi, targeted = method == "epsilon-highs", method == "highs-target"
+    if terminal_ledger and (method!="epsilon-highs" or budget!=16000 or seconds is not None
+                              or node_trial is not None or baseline_repair!="record-final-cap"):
+        raise ValueError("Terminal ledger requires the original fixed-budget control")
     scip = method == "scip-waveform-cuts"
     repair = _scip_repair if scip else _highs_repair
     initial = []
@@ -255,13 +303,21 @@ def solve_waveform_fixed_nfe(oracle, start, seed, budget, method, *, seconds=Non
         stalled, epoch = 0, 0
         complete_last = multi and baseline_repair=="record-final-cap" and index==len(caps)-1 and seconds is None
         while len(ledger.history) < stop and (stalled < 96 or complete_last) and ledger.has_cpu():
+            if terminal_ledger and complete_last and monotonic_ns()-ledger.wall_start>=2050_000_000_000:
+                counts["wall_guard"]=dict(nfe=len(ledger.history),calls=counts["native_mip_calls"],epoch=epoch)
+                break
             if stalled == 96 and complete_last:
                 if "pre_extension" not in counts:
                     counts["pre_extension"] = dict(nfe=len(ledger.history),cap=cap,stalled=stalled,
                                         calls=counts["native_mip_calls"],epoch=epoch,
                                         cpu_ns=process_time_ns()-ledger.begin)
                 if counts["native_mip_calls"]-counts["pre_extension"]["calls"]>50000:
-                    raise ArithmeticError("Terminal cap did not complete after 50000 additional MIP calls")
+                    if not terminal_ledger:
+                        raise ArithmeticError("Terminal cap did not complete after 50000 additional MIP calls")
+                    if "guard" not in counts:
+                        counts["guard"]=dict(nfe=len(ledger.history),cap=cap,stalled=stalled,
+                               calls=counts["native_mip_calls"],epoch=epoch,cpu_ns=process_time_ns()-ledger.begin)
+                    # Retain cuts, RNG, elites, exclusions and the global NFE counter.
                 # Same final cap, ledger, RNG, cuts, elites and epoch. Only the 96-miss counter restarts.
                 stalled = 0
             if slice_deadline is not None and process_time_ns() >= slice_deadline:

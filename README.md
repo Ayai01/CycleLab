@@ -16,7 +16,7 @@ evaluation data and tools for two reproducibility tasks.
 ## Recalculate the paper results
 
 Use CPython 3.11 or later with the standard library including `lzma`. Run from the repository root.
-The v6.4 verifier includes 1,190 search trajectories from 17 additional public sources.
+The v6.5 verifier covers 2,380 trajectories from two windows per public source.
 It also checks 400 peak-temperature searches, 538 matched solid replays and 18 mesh
 refinements using stored observations. The first command below performs the full offline
 check. The other two report the original development and held-out panels separately.
@@ -29,15 +29,20 @@ python -I -S -B aggregate.py held > held.json
 
 The verifier checks the file inventory, rejoins the paired observations, recalculates
 frontier metrics, exact sign-flip probabilities and Holm adjustments, and regenerates
-the bilingual tables and plots. A failed check exits with a nonzero status.
+the bilingual tables and plots. The design tables use 274 comparisons in 13 families.
+Their 36 first-window quality comparisons already appear under `sites-frontier` in
+`tests.csv`. The remaining 238 rows are in `followup-tests.csv`. The verifier matches
+each contrast by method, budget and metric. A failed check exits with a nonzero status.
 
 | Output | Interpretation |
 |---|---|
 | `results/numbers.json` | Numerical fields in the article, keyed by quantity |
 | `results/tests.csv` | 270 tests in 30 families, including 8 paired peak-temperature contrasts and 38 cross-source comparisons. Positive effects favor the named strain method for peak comparisons and the proposed method otherwise |
-| `results/sites.json` | Results by source, decision counts and the two new test families (`sites-frontier` and `sites-decision`) |
+| `results/sites.json` | Preserved first-window estimates, including the four original joint minimum-count states |
+| `results/followup.json` | Window scores, independently priced decision tables, 3-D certificates, four-arm comparisons, FBNet, cyclic work and CPU charges |
+| `results/followup-tests.csv` | 238 additional contrasts in 12 separate families, including both raw and adjusted probabilities |
 | `results/fronts.csv` | Endpoints at 4,000 and 16,000 evaluations for the original development and held-out panels (2,800 case–seed–method trajectories) |
-| `results/en/` and `results/zh/` | Vector figure and table fragments (21 per language) |
+| `results/en/` and `results/zh/` | Seven figures and eleven tables per language. The names and expected digests are in `evaluation/targets.json` |
 | `results/decision-profiles.pdf` | Per-workload transfer brackets and time-to-target bands for the seven methods |
 | `development.json` and `held.json` | Per-case effects, two independent 36-test families and descriptive cross-budget HV comparisons |
 
@@ -47,7 +52,65 @@ At matched budgets each panel passes all 36 one-sided comparisons against the si
 In the separate comparison of 4K versus 16K mean hypervolume, the signs against ε-HiGHS are
 8/4/0 and 10/5/1 (wins/ties/losses), respectively.
 
-### Cross-source replication
+### Two windows and design checks in v6.5
+
+The same 17 sources contribute a second window of 48 tasks. Each window contributes
+ten matched seeds per method. A source receives one vote after averaging across seeds
+and windows. The seven 16K runs for a seed share their starts and each retains its own
+4K prefix. In `followup.json`, `sources` gives the window scores, decisions and activation
+counts, `totals` aggregates them, and `influence` changes the source weights or drops
+one source or domain. The original first-window intervals remain in `sites.json`.
+
+* **Search and proofs.** The two open first-window minima resolve to 22 (Wien2k) and
+  14 (Pegasus). One later-window witness from the factorial panel tightens an upper
+  bound without adding any original search hits. At 4K, CyclePareto and ε-HiGHS reach
+  the target in 284 and 185 of 340 trials and attain its minimum in 250 and 173.
+  The two-sided decision family, the one-sided 36 quality tests, and the retrospective
+  24 decision comparisons use separate Holm corrections.
+* **Factorial controls.** `observe` repeats the full path, `separated` uses contiguous
+  windows, `parents` removes recombination and its dependent overflow check, and
+  `both` disables both. Each of the 500 positions has all four arms. The matched full
+  checkpoints reuse the original scores after comparing their fronts and trial identities
+  during export. `ablation-quality` and `ablation-decision` compare the full path with
+  each single removal using two-sided tests. Four of twelve quality contrasts favor
+  recombination. The four decision contrasts include the adverse and tied outcomes.
+* **3-D certification.** `physical` joins per-grid exclusion bounds with feasible
+  assignments, verifies threshold margins, checks the 564 waveform comparisons and
+  reprices the two-query policy over the retained designs. A common assignment must
+  meet every specified grid, load and element-order constraint. Upper bounds are
+  checked against recorded independent responses. The solver exclusions and waveform
+  extrema are retained observations. Offline replay evaluates their implications.
+* **FBNet.** `fbnet` covers the 40 ms primary setting, all six conditions, the nonflat
+  subset and paired per-chain metrics. The verifier derives charged bytes at each
+  boundary from the preceding operator, checks layer sizes, and matches individual
+  lower bounds with common direct witnesses. The original 104 direct checks cover
+  the fixed-target comparison. Two additional replays complete the traffic comparison.
+  For FBNet-B at 40 ms and 95%, allowing ten transfers instead of eight lowers
+  the minimum traffic from 613,920 B to 387,344 B.
+* **Cyclic work.** `material` compares 14 changed schedules under each load, keeps
+  the two unchanged controls separate, and screens 234 additional candidates.
+  Interval endpoints bound the work ratios. Crossed strain and temperature histories
+  for the observed increases support the post hoc decomposition in `averages`.
+
+The `evaluation/followup.json.xz` file contains the paired observations. In each search
+pair the first and second entries are the 4K and 16K checkpoints, in seed order
+7101–7110. The first window reuses `sites`. The held-out panel joins stored areas
+to the existing frontiers. The second window includes both fields at each checkpoint.
+The script recalculates endpoint HV and IGD+, groups by source, and applies exact
+sign flips. The archived prefix area is an input to this calculation. The 3,979
+accepted records and 58 rejected charges are accounted for separately in `receipts`.
+The independent run matrix below retains its original 8,477 entries.
+
+The three embedded study packets from the article generator are decoded into
+portable JSON. `targeted` and `sites` belong to `evaluation/observations.json.xz`.
+`design65` belongs to `evaluation/followup.json.xz`. The latter also holds separate
+trial-level observations for checking the article tables. To read either file
+directly, use `json.loads(lzma.decompress(path.read_bytes()))` with a Python `Path`.
+The figure names in order are `jointdesign`, `lead`, `physical`, `wave`, `trajectory`,
+`caps` and `network`. Tables I through XI use `model`, `opening`, `grids`,
+`twowindows`, `nfe`, `peak`, `ablation`, `factor`, `scale`, `frame` and `rules`.
+
+### First-window analysis preserved from v6.4
 
 The third panel uses one 48-task window from each of 17 sources spanning HPC, grid,
 cloud and workflow records. Seven methods share ten seeds per window. Each 16K run
@@ -235,3 +298,43 @@ fronts, material responses, timing and decision evidence. `trajectories` supplie
 the per-seed development scores, method CPU times and 4,160 available candidate-order
 checksums. `targets.json` holds the expected digests of regenerated outputs.
 `SHA256SUMS` covers the distribution. All numerical checks run offline.
+
+### FBNet measurement and graph credits
+
+* [HW-NAS-Bench](https://github.com/GATECH-EIC/HW-NAS-Bench/tree/393bb8a02554dcd28e091fbbdb4d7aefe590018a)
+  provides the Jetson TX2 EdgeGPU measurements. Each operator row gives the name,
+  output element count, time (ms) and energy (mJ). The six settings give the frame
+  (ms), link rate (GB/s), bytes per element, energy per bit (pJ) and the dynamic-power flag.
+* [MobileVision FBNet definitions](https://github.com/facebookresearch/mobile-vision/blob/293eed6d30ef0b17e8fa5f369de89d06407efdf3/mobile_cv/arch/fbnet_v2/fbnet_modeldef_cls_fbnet.py)
+  by Facebook, Inc. and its affiliates are the source of the operator order, adapted here as index
+  sequences with identity operations removed. A ends at the measured backbone.
+  B and C include classification. The graph-derived sequences retain the source
+  [CC BY-NC 4.0 terms](https://creativecommons.org/licenses/by-nc/4.0/).
+
+HW-NAS-Bench notice
+
+```
+MIT License
+
+Copyright (c) 2022 GaTech-EIC
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

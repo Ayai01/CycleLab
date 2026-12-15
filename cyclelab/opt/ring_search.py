@@ -4579,6 +4579,8 @@ def _joint_intervals(ledger, work, rng, *, rank, subsets, fragments=False, low=F
                     before = ledger.hv
                     ledger.measure(place,mask,"warm",lower)
                     work["warm"] += 1
+                    if getattr(ledger,"record_actions",False):
+                        ledger.history[-1]["action"] = "overflow" if reprice else "parents"
                     work["mix_scored"] += 1
                     work["mix_k"+str(k)] += 1
                     work["mix_updates"] += int(ledger.hv>before)
@@ -4937,6 +4939,14 @@ def _frontier_beam(ledger, budget, seed, work, without, *, compact=False, sprint
     def drained(*,layer=False):
         if not ledger.can_replay() or not layer and (not work["exit_queue"] or work["pending_centers"]):
             return False
+        # A drained first pass still ends here in the donor ablation. Its
+        # unused tickets go to the same window loop as all other saved work.
+        if without in ("parents", "both"):
+            work["drain_omitted"] += 1
+            work["opening"] = len(ledger.history)-work["anchors_and_low"]
+            work["prefixes"] = len(spent)
+            ledger.budget,ledger.ring_warm = budget,False
+            return True
         ledger.budget = min(finish,len(ledger.history)+16)
         _joint_intervals(ledger,work,rng,rank=cuts,subsets=False,fragments=True,low=True)
         ledger.budget = finish
@@ -5053,7 +5063,7 @@ def _frontier_beam(ledger, budget, seed, work, without, *, compact=False, sprint
             else:
                 descend(k, 128 if ring_first else 256)
             promote()
-        if mix:
+        if mix and without not in ("parents","both"):
             scratch = None
             _joint_intervals(ledger,work,rng,rank=cuts,subsets=descent in ("mix-subsets","mix-wide","mix-zone","mix-band"),
                              fragments=descent in ("mix-short","mix-wide","mix-zone","mix-band"),low=descent=="mix-short",
@@ -5123,6 +5133,7 @@ def solve_cyclepareto_v3(oracle, start, seed, budget, seconds=None, *, without=N
     work = Counter()
     ledger.ring_warm = True
     ledger.budget = min(budget, 512)
+    ledger.record_actions = without in ("observe","separated","parents","both")
     proof = ({"layers":[],"cpu_ns":0} if without=="proof" else
              _close_light_two(ledger, unified_port=True, port_complement=True))
     closed = {2} if proof["layers"] and proof["layers"][1]["closed"] else set()
@@ -5371,8 +5382,8 @@ def solve_cyclepareto_v3(oracle, start, seed, budget, seconds=None, *, without=N
         return ranked
 
     def candidates(target, turn):
-        nonlocal window_source
-        window_source = target
+        nonlocal window_source,disjoint_window
+        window_source,disjoint_window = target,False
         # Interleave both donors and layouts before granting a second ticket.
         sources = (target,) if seam_route or without in ("migration","local-donors","rotation") else (target-2, target+2, target)
         banks = []
@@ -5413,6 +5424,19 @@ def solve_cyclepareto_v3(oracle, start, seed, budget, seconds=None, *, without=N
                 if turn % 2:
                     other = seams[int(other_u*len(seams))] if seam_route else rng.choice(seams)
                     sites = list(dict.fromkeys(sites[:6]+[(other+j) % ledger.n for j in (-2,-1,0,1)]))
+                    if getattr(ledger,"record_actions",False) or without in ("separated","both"):
+                        footprint = sum(1 << i for i in sites)
+                        disjoint_window = _switch_count(footprint,ledger.n)>2
+                        if disjoint_window:
+                            # Disconnected 6+4 necessarily has ten distinct sites.
+                            # Hold the target, donor, draw, anchor and size fixed.
+                            if len(sites)!=width:
+                                raise ArithmeticError("Mismatched window width")
+                            work["disjoint_offered"] += 1
+                            if without in ("separated","both"):
+                                sites = [(start+i) % ledger.n for i in range(width)]
+                                disjoint_window = False
+                                work["disjoint_replaced"] += 1
                 for mask in ranked_window(layout, center, target, sites):
                     yield layout, int(mask), center, "window"
         if banks:
@@ -5431,7 +5455,7 @@ def solve_cyclepareto_v3(oracle, start, seed, budget, seconds=None, *, without=N
                 mask = 2*mask+bit
             yield rng.choice(ledger.layouts), mask, None, "seed"
 
-    visits,window_source = Counter(),None
+    visits,window_source,disjoint_window = Counter(),None,False
     blocked = set(closed)
     timed_tail = bool(seam_route and seconds is not None)
     # Pay back productive first-pass caps once, after one complete window
@@ -5496,6 +5520,12 @@ def solve_cyclepareto_v3(oracle, start, seed, budget, seconds=None, *, without=N
                 raise ArithmeticError("Invalid exact-switch transfer")
             hv = ledger.hv
             ledger.measure_phase(layout, mask, source, center)
+            if getattr(ledger,"record_actions",False):
+                kind = "separated" if disjoint_window and source=="window" else source
+                ledger.history[-1]["action"] = kind
+                if kind=="separated":
+                    work["disjoint_scored"] += 1
+                    work["disjoint_updates"] += int(ledger.hv>hv)
             work[source] += 1
             work[source+"_updates"] += int(ledger.hv > hv)
             if seam_route and source=="window":

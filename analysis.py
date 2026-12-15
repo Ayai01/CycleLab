@@ -30,7 +30,6 @@ RANDOM_LOAD_W = {"hpc-intrepid-2010-64":25,"wf-snakemake-rna-12sample-trim-56":2
 LABELS = ("Intrepid 2009","Intrepid 2010","Mira 2014","Mira 2015",
           "Sarek G1","Sarek G2","Sarek S1","Sarek S2",
           "Snakemake N","Snakemake T","VarLociraptor 16","VarLociraptor 2")
-SHORT = ("Intrepid 2009","Intrepid 2010","Mira 2014","Sarek","Snakemake","VarLociraptor")
 
 
 def ring_count(candidate):
@@ -517,6 +516,499 @@ def _site_statistics(payload):
                  minimum=[h[1] for h in plan],**limits)
     return dict(cases=cases,tests=tests,primary=worst,completions=states,summary=summary,
                 influence=influence,averages=averages,domains=dict(domains),total_usec=total,proof_usec=proof_paid)
+
+
+def _guards65(d):
+    """Conservative scales for the discrete certificate, in microstrain.
+    Separate impulse representation, support arithmetic and FE agreement."""
+    from fractions import Fraction as R
+    from math import ceil
+    envelope=[]
+    for role,rows in d["bound"]["results"].items():
+        # A positive all-A load plus BOTH edge directions. Activities on B
+        # replace the A contribution. Summing both edge directions is safe.
+        mass=ceil(max(z["fit_bound"] for z in rows.values())/3.2e-13+1.e-6)
+        # A Chebyshev basis function has magnitude <=1 on its segment.
+        maximum=R(max(h[role] for h in d["pulse_l1"].values()),2**47)
+        # Bound absolute coefficient sums before and after converting edges.
+        # Base, two sides of each replaceable computation and the two directed
+        # powers contribute at most 3 times the above load (see supplement).
+        scale=ceil(3*mass*maximum)
+        # Allow 112 binary64 operations along a support path. This scale is used
+        # as an arithmetic allowance, not as a solver or continuum error.
+        unit=R(1,2**53)
+        gamma=R(112)*unit/(1-R(112)*unit)
+        row_error=2*gamma*(scale+ceil(max(t["limit"] for t in rows.values()))+1)
+        coding=R(32,10**14)*mass
+        check(coding+row_error<R(1,10**7), "Insufficient numerical allowance")
+        envelope.append((role,mass,float(maximum),scale,float(coding),float(row_error)))
+    return sorted(envelope)
+
+
+def _verify_support65(d):
+    p=d["accounting"]
+    check(sum(r["positions"] for r in p["partitions"].values())==392 and
+          sum(m["partitions"] for wave in p["second"].values() for m in wave.values())==288 and
+          sum(m["paid_cpu_usec"] for wave in p["second"].values() for m in wave.values())==p["master2"],
+          "Partition charges")
+    for i,control in p["failed_repairs"].items():
+        for err in control["old"]["faults"]:
+            x=err["tests"]
+            check(x["repeat"]["failure"] and x["more_nodes"]["failure"] and not x["unpresolved"]["failure"],
+                  "Diagnostic identity")
+    check(len(_guards65(d))==5,"Physical response scales")
+    grid=d["bound"]["results"]
+    for c,t in d["joint"]["cases"].items():
+        for role,r in t["both"]["scores"].items():
+            check(r+1.e-7<=grid[role][c]["limit"], "Shared design failed in native units")
+    for g,rows in grid.items():
+        for c,u in rows.items():
+            v=d["bounds2"][g][c]
+            if u["upper"] is not None:
+                check(v["original"]+1.e-7<=u["limit"] and v["fixed"]<=u["upper"],"Q2 witness")
+            check(abs(u["threshold"]-(u["anchor"]-.9*(u["anchor"]-u["observed"])))<1.e-9,
+                  "Archive target")
+    for c,scenarios in d["stages"].items():
+        for s,z in scenarios.items():
+            m=z["profile"]
+            check(m["n"]==len(d["operators"][c]) and m["slack_ms"]>=0 and
+                  abs(m["compute_ms"]+m["reserved_ms"]+m["slack_ms"]-m["frame"])<1.e-8
+                  and abs(m["full_traffic"]/(m["gbps"]*1e6)-m["reserved_ms"])<1.e-10,"Frame conservation")
+            check(z["domain"]==2**(m["n"]-2) and len(z["work"])==2 and
+                  all(u["discarded"]+u["scored"]==z["domain"] for u in z["work"]), "Missing pinned assignments")
+    for z in d["traffic"]["rows"]:
+        arms=d["stages"][z["case"]]
+        pair=("base","joint") if z["mode"]=="base" else ("fast","fastfine")
+        per=[arms[mode][order]["table"][z["goal"]] for mode in pair for order in ("Q1","Q2")]
+        k=z["minimum_k"]
+        check(max(a[1] for a in per)==k and max(a[3] for a in per)==z["upper"] and
+              max(a[2] if a[1]==k else a[3] for a in per)==z["bytes_at_k_witness"],
+              "Fixed-count and unrestricted byte objectives disagree")
+        check(sorted(a[0] for a in per)==sorted(z["limits"]),"Changed recovery target")
+    for c,t in d["app"]["cases"].items():
+        for n in ("4000","16000"):
+            for s in t.values():
+                for arm in s["arms"].values():
+                    u=arm[n]
+                    check(all(0<=u[key+"_joint"]<=u[key+"_min"]<=u[key+"_hit"]<=10 and
+                      0<=u[key+"_bytes"]<=u[key+"_hit"] for key in ("p90","p95")),"Frame criterion nesting")
+
+
+def _audit_design65(d):
+    panels = [p["decisions"] for p in d["panels"]]
+    check(len(panels)==2 and len(panels[0])==17 and panels[0].keys()==panels[1].keys(), "source identities")
+    groups=[]
+    def verify(rows, effects, title, *, directed=False):
+        from bisect import bisect_right, bisect_left
+        stats=[]
+        for r in rows:
+            delta=effects(r)
+            check(abs(mean(delta)-r["mean"]) < 1.e-11, (title, r, mean(delta)))
+            # Sum of the paired differences changes by twice a subset sum.
+            # Enumerate two halves and count every pairing (including ties).
+            def subsets(v):
+                parts=[0.]
+                for x in v:
+                    parts += [t+2*x for t in parts]
+                return sorted(parts)
+            left,right=subsets(delta[::2]),subsets(delta[1::2])
+            eps=1.e-12
+            z=sum(delta)
+            count=sum(bisect_right(right,eps-x) for x in left)
+            if not directed:
+                if abs(z)<=eps:
+                    count=len(left)*len(right)
+                else:
+                    count=sum(bisect_right(right,z-abs(z)+eps-x)+len(right)-
+                              bisect_left(right,z+abs(z)-eps-x) for x in left)
+            val=count/(len(left)*len(right))
+            if "p" in r:
+                check(abs(val-r["p"]) < 1.e-12, (title, r, val))
+            stats.append((val,r))
+        h=0.
+        for i,(p,r) in enumerate(sorted(stats,key=lambda t:t[0])):
+            h=min(1.,max(h,(len(stats)-i)*p))
+            check(abs(h-r["holm_p"]) < 1.e-12, (title,r,h))
+        groups.append([title,len(stats),h])
+    def hits(e,arm,j,k):
+        xs=e["counts"][j][arm]
+        return sum(t is not None and (k=="reach" or t==e["k"]) for t in xs)
+    def effects(r,pp,quality,arm=None):
+        a=r.get("baseline","epsilon-highs")
+        j=int(r.get("nfe")==16000 or r.get("cutoff")=="at_16k")
+        key=r["metric"]
+        def diff(e):
+            if quality:
+                i=("final_hv","hv_auc","igd_plus").index(key)
+                v=e["scores"]["full"][j][i] if arm is None else e["factors"][arm][str(r["nfe"])][key]
+                return (v-e["scores"][a][j][i])*(-1 if i==2 else 1)
+            return (hits(e,"full",j,key)-hits(e,a,j,key))/10
+        return [mean(diff(p[c]) for p in pp) for c in pp[0]]
+    for mode,part,pp in zip(("early","later","paired"),[*d["panels"],d],[[panels[0]],[panels[1]],panels],strict=True):
+        f=part["paired"] if mode=="paired" else part["tests"]
+        check(len(f)==36 and len(part["primary"])==2,"incomplete contrasts")
+        verify(f,lambda r: effects(r,pp,True),mode+" frontier",directed=True)
+        verify(part["primary"],lambda r: effects(r,pp,False),mode+" decisions")
+    verify(d["posthoc"],lambda r:effects(r,panels,False),"all controls")
+    def diff_factor(r):
+        a,n,q=r["test"].split(".")
+        mul=(-1 if q=="igd_plus" else 0.1 if q in ("reach","minimum") else 1)
+        def at(dr):
+            return mul*(dr["observe"][n][q]-dr[a][n][q])
+        return [mean(at(p[c]["factors"]) for p in panels) for c in panels[0]]
+    t=d["factors"]
+    verify(t["quality"],diff_factor,"independent removals")
+    verify([dict(test=test,mean=r["mean"][0],holm_p=r["holm_p"][0]) for test,r in t["decisions"].items()],diff_factor,"removal hits")
+    for arm,stats in t["controls"].items():
+        verify(stats,lambda r:effects(r,panels,True,arm),arm+" vs controls",directed=True)
+    def stored(r):
+        n=str(r["nfe"])
+        return [(c[n]["full"]["two"]-c[n][r["baseline"]]["two"])/10 for c in d["stored"]["cases"].values()]
+    verify(d["stored"]["tests"],stored,"two replays")
+    check([a[1] for a in groups]==[36,2,36,2,36,2,24,12,4,36,36,36,12],"statistical scopes")
+    for panel in panels:
+        for e in panel.values():
+            for i,n in enumerate(("4000","16000")):
+                values=e["counts"][i]
+                check(len(values)==7 and all(len(y)==10 for y in values.values()),"paired cells")
+                check(all(k is None or e["k"]<=k<=24 and k%2==0 for y in values.values() for k in y),"lower bound")
+                for metric in ("reach","minimum"):
+                    for arm in e["factors"].values():
+                        at=arm[n]
+                        check(sum(at["flags"][metric])==at[metric] and len(at["flags"][metric])==10,"factor counts")
+                    check(hits(e,"full",i,metric)==e["factors"]["observe"][n][metric],"control anchoring")
+    wave=d["wave"]["groups"].values()
+    check(sum(w["count"] for w in wave)==d["wave"]["positions"]==564,"schedule checks")
+    for w in wave:
+        check(w["corners"]==w["count"]*8 and w["samples"]==2560*w["corners"] and
+              w["corner"]==w["peak_indices"]==w["valley_indices"]==0,"sample or extrema mismatch")
+    def transfers(word):
+        return sum(x!=word[i-1] for i,x in enumerate(word))
+    matches={(u["case"],u["role"],u["word"]):u for u in d["direct"]["rows"]}
+    for u in d["direct"]["rows"]:
+        check(u["k"]==transfers(u["word"]) and u["accepted"]==(u["slack"]>=1.e-7)==("excluded" not in u["checks"]),"field replay")
+    for model,rows in d["bound"]["results"].items():
+        check(len(rows)==16,"physical panel")
+        for c,r in rows.items():
+            if r["upper"] is None:
+                check(r["lower"]==26 and r["feasible"] is None,"unattainable")
+            else:
+                direct=matches[c,model,r["feasible"]]
+                check(r["lower"]==r["upper"]==direct["k"] and r["achieved"]+1.e-7<=r["limit"]
+                    and abs(direct["strain"]-r["achieved"])<1.e-7,"physical closure")
+    for label,rows in d["bridge"]["rows"].items():
+        for c,x in rows.items():
+            if x["outcome"]=="excluded":
+                check(x["lower"]==26 and x["upper"] is None,"shared infeasibility")
+                continue
+            check(transfers(x["word"])==x["lower"]==x["upper"] and len(x["slack"])==(5 if label=="both" else 4),
+                  "shared minimum")
+            for z,slack in x["slack"].items():
+                check(min(slack.values())>=1.e-7 and abs(matches[c,z,x["word"]]["slack"]-slack["linear"])<1.e-7,"shared margins")
+    for r in d["traffic"]["rows"]:
+        ops=d["operators"][r["case"]]
+        for key,k,b in (("word","k","upper"),("minimum_k_word","minimum_k","bytes_at_k_witness")):
+            word=r[key]
+            check(len(word)==len(ops) and word[0]==word[-1]=="A" and transfers(word)==r[k],"frame handoffs")
+            check(2*sum(ops[i-1][1] for i,y in enumerate(word) if y!=word[i-1])==r[b],"frame traffic")
+        check(r["lower"]==r["upper"]==max(r["models"]) and r["minimum_k_volume_closed"] and
+            r["bytes_at_k_lower"]==r["bytes_at_k_witness"] and all(x<=y+1.e-6 for x,y in zip(r["strains"],r["limits"],strict=True)),
+            "traffic lower bounds")
+    for grid in d["work"].values():
+        for v in grid.values():
+            for key,a in v.items():
+                if isinstance(a,dict):
+                    check(abs(a["chosen"][1]-a["strain_only"][1]-a["temperature_only"][1]+1.-a["interaction"][1])<1.e-8,
+                          "material substitution")
+    _verify_support65(d)
+    return groups
+
+
+def _by_site65(d,which=(0,1)):
+    return [v for i in which for v in d["panels"][i]["decisions"].values()]
+
+
+def _total65(d,a,j,metric,which=(0,1)):
+    return sum(y is not None and (metric=="reach" or y==q["k"]) for q in _by_site65(d,which) for y in q["counts"][j][a])
+
+
+def _arm65(d,a,j,k):
+    return sum(v["arms"][a][str(4000 if j==0 else 16000)][k] for u in d["app"]["cases"].values() for v in [u["base"]])
+
+
+def _values65(d,put):
+    decisions=d["primary"]
+    panels=d["panels"]
+    groups=d["wave"]["groups"]
+    for k,name in (("nominal","Nom"),("swing","Hot"),("random","Random")):
+        put("vol"+name,groups[k]["count"])
+    put("volTrials",sum(q["count"] for q in groups.values()))
+    put("volSamples",sum(q["samples"] for q in groups.values()),",d")
+    for tag,key in (("Hist","waveform"),("Amp","amplitude"),("Float","low_precision")):
+        put("vol"+tag,max(q[key] for q in groups.values())*(1e5 if key=="low_precision" else 1e10),".3f")
+    res=d["bound"]["results"]
+    out=[r for rows in res.values() for r in rows.values()]
+    put("volTargets",len(out))
+    put("volYes",sum(r["upper"] is not None for r in out))
+    put("volNo",sum(r["upper"] is None for r in out))
+    put("volCost",d["bound"]["paid_cpu_usec"]/1.e6,",.1f")
+    put("volCoding",max(m[4] for m in _guards65(d))*1e8,".3f")
+    put("volFirstCost",sum(v["paid_cpu_usec"] for v in d["accounting"]["partitions"].values())/1e6,",.0f")
+    put("volSecondCost",d["accounting"]["master2"]/1e6,",.0f")
+    put("volQuery",sum(q["unique"] for q in out))
+    for key,tag in (("nominal","Normal"),("swing","Swing")):
+        put("vol"+tag,sum(q["upper"] for q in res[key].values()))
+        put("vol"+tag+"Old",sum(q["archived_upper"] for q in res[key].values()))
+    put("volBetter",sum(q["upper"]<q["archived_upper"] for q in res["swing"].values()))
+    for role,tag in (("both","All"),("refinement","Grid")):
+        u=d["joint"]["summary"][role]
+        for field,suffix in (("total_k","Total"),("reached","OK"),("infeasible","No")):
+            put("all"+tag+suffix,u[field])
+    both=d["bridge"]["rows"]["both"]
+    for n in (12,13,14,16):
+        c=f"wf-star-fresh-{n}-48"
+        for g,p in (("nominal","N"),("swing","S")):
+            put(f"bin{n}"+p,res[g][c]["upper"])
+            put(f"bin{n}"+p+"T",res[g][c]["threshold"],".3f")
+        put(f"bin{n}U",both[c]["upper"])
+        put(f"bin{n}Old",res["swing"][c]["archived_upper"])
+        put(f"bin{n}Actual",res["swing"][c]["achieved"],".3f")
+    put("volQdown",sum(q["upper"] is not None and d["bounds2"][g][c]["fixed"]<q["upper"] for g,rs in res.items() for c,q in rs.items()))
+    put("volQmatch",sum(q["upper"] is not None and d["bounds2"][g][c]["relative"]==q["upper"] for g,rs in res.items() for c,q in rs.items()))
+    for field,tag in (("linear","Lin"),("quadratic","Quad")):
+        put("volSlack"+tag,min(t[field] for r in both.values() for t in r.get("slack",{}).values()),".4f")
+    put("volChecks",d["direct"]["checks"])
+    put("volDesigns",d["direct"]["unique"])
+    put("volQchecks",d["bridge"]["grid_checks"])
+    put("volStripMiss",sum(u["absolute_miss"] for u in d["reduced"].values()))
+    put("volStripUnder",sum(u["by_rule"]["absolute"]["under_budget"] for u in d["reduced"].values()))
+    for pct in ("80","85","90","95"):
+        put("tier"+pct,sum(case[pct]["upper"] for case in d["levels"].values()))
+    for goal in ("drop05","drop10","fixed90"):
+        sub=d["cold"]["summary"][goal]
+        put(goal+"yes",sub["feasible"])
+        put(goal+"no",sub["infeasible"])
+        put(goal+"cost",sub["paid_cpu_usec"]/1.e6,",.1f")
+        if goal=="fixed90":
+            continue
+        for label,a in (("A","full"),("H","epsilon-highs")):
+            put(goal+label,d["cold"]["hits"][goal]["4000"][a]["minimum"])
+    for n in (4000,16000):
+        for a,m in (("full","A"),("epsilon-highs","H"),("anytime-pareto-local-search","P")):
+            for f,t in (("two","Hit"),("minimum","Min"),("absent_exact","Absent"),("missed_exact","Omit")):
+                put(f"replay{n}"+m+t,sum(x[str(n)][a][f] for x in d["stored"]["cases"].values()))
+        put(f"replay{n}N",sum(z["holm_p"]<.05 for z in d["stored"]["tests"] if z["nfe"]==n))
+    put("replayP",next(z["holm_p"] for z in d["stored"]["tests"] if z["nfe"]==4000 and z["baseline"]=="anytime-pareto-local-search" and z["metric"]=="met"),".3f")
+    put("twinSources",len(panels[0]["decisions"]))
+    put("twinSlots",len(_by_site65(d)))
+    put("twinRuns",sum(p["paid"]["full"]["runs"] for p in panels))
+    for j,metric in enumerate(("reach","minimum")):
+        tag=("Hit","Min")[j]
+        put("twin"+tag+"P",decisions[j]["holm_p"],".6f")
+        for m,a in (("A","full"),("H","epsilon-highs"),("G","nsga-ii")):
+            for key,x in (("One",(0,)),("Two",(1,)),("",(0,1))):
+                put("twin"+key+tag+m,_total65(d,a,0,metric,x))
+            put("end"+tag+m,_total65(d,a,1,metric))
+        put("nonHPC"+tag,d["sensitivity"]["omit_domain"]["hpc"]["holm_upper"][metric],".4f")
+        put("omit"+tag,max(v["holm_upper"][metric] for v in d["sensitivity"]["omit_source"].values()),".6f")
+    for name,x in (("Qual",d["paired"]),("Post",d["posthoc"])):
+        put("twin"+name+"N",sum(r["holm_p"]<.05 and r["mean"]>0 for r in x))
+        put("twin"+name+"P",max(r["holm_p"] for r in x),".6f")
+    for tag,key in (("A","full"),("H","epsilon-highs")):
+        put("twinBill"+tag,sum(p["paid"][key]["cpu_usec"] for p in panels)/1.e6,",.0f")
+    for k,item in d["global_test"].items():
+        for name,col,fmt in (("Cert","closed","d"),("Nfe","evaluations",",d"),("Time","paid_cpu_usec",",.0f"),("Tight","tightness",".3f")):
+            put("exact"+k+name,item[col]/1.e6 if name=="Time" else item[col],fmt)
+    put("lateWien",next(iter(d["supplementary_witnesses"].values()))["nfe"],",d")
+    f=d["factors"]
+    put("factorRuns",f["trajectories"],",d")
+    put("factorEqual",f["originals_matching"],",d")
+    for arm in ("parents","separated"):
+        put("pass"+arm,sum(r["test"].startswith(arm) and r["holm_p"]<.05 and r["mean"]>0 for r in f["quality"]))
+        for q in ("reach","minimum"):
+            flags=[(yes,no) for c in _by_site65(d) for yes,no in zip(c["factors"]["observe"]["4000"]["flags"][q],c["factors"][arm]["4000"]["flags"][q],strict=True)]
+            put("solo"+arm+q+"Yes",flags.count((True,False)))
+            put("solo"+arm+q+"No",flags.count((False,True)))
+        put("cost"+arm,mean(c["factors"]["observe"]["4000"]["cpu_s"]-c["factors"][arm]["4000"]["cpu_s"] for c in _by_site65(d)),".3f")
+    put("factorP",f["decisions"]["parents.4000.minimum"]["holm_p"][0],".1f")
+    for key,name in (("separated","Tries"),("separated_updates","Changes"),("overflow_updates","Extra")):
+        put("factor"+name,sum(v["factors"]["observe"]["4000"][key] for v in _by_site65(d)),",d")
+    for op in ("parents","opening"):
+        put("starOp"+op,sum(q["observe"]["first_by_operation"].get(op,0) for k,q in f["exposure"].items() if "star" in k))
+    for tag,op in (("NoParents","parents"),("Contiguous","separated")):
+        put("starWithout"+tag,sum(q[op]["reach"] for k,q in f["exposure"].items() if "star" in k))
+    for tag,a in (("A","affine"),("L","local"),("N","nsga2"),("S","sample")):
+        for j in (0,1):
+            for key in ("hit","min","joint"):
+                put(f"chain{tag}{j}{key}",_arm65(d,a,j,"p95_"+key))
+    put("chainAll",d["app"]["all_settings"]["arms"]["affine"]["4000"]["p95_min"])
+    put("chainOps",len({o[0] for c in d["operators"].values() for o in c}))
+    for j in (2,3):
+        put("chainPayload"+str(j),2*d["operators"]["fbnet-b-imagenet"][j-1][1],",d")
+    put("chainFixed",d["package"]["by_target"]["fixed"]["closed"])
+    put("chainProof",d["traffic"]["closed"])
+    for r in d["traffic"]["rows"]:
+        if r["mode"]=="base" and r["goal"]=="p95":
+            prefix="tx"+r["case"][6].upper()
+            for suffix,col,fmt in (("From","minimum_k","d"),("To","k","d"),("Bytes","bytes_at_k_witness",",d"),("Low","upper",",d")):
+                put(prefix+suffix,r[col],fmt)
+            put(prefix+"Pct",100*(1-r["upper"]/r["bytes_at_k_witness"]),".1f")
+    for grid,label in (("nominal","Norm"),("swing","Swing")):
+        for key,tag in (("linear","L"),("n2","N"),("n3.53","H")):
+            put("flow"+label+tag,sum(r[key][2]<1 for r in d["work"][grid].values()))
+    inc=[x for x in d["work"]["swing"].values() if x["linear"][0]>1]
+    put("flowUp",len(inc))
+    for key,tag in (("chosen","Comb"),("temperature_only","Temp"),("strain_only","Strain"),("interaction","Joint")):
+        put("flow"+tag,mean(r["n1-Q90"][key][1] for r in inc),".4f")
+    for key,tag in (("n1-Q0","Constant"),("n1-Q50","Medium"),("n2-Q90","Quad"),("n3.53-Q90","Power")):
+        put("flow"+tag,mean(r[key]["chosen"][1] for r in inc),".4f")
+
+
+def _strip65(p,word,x,y,w,h):
+    """One equal-width cell per service, colored by execution site."""
+    for i,b in enumerate(word):
+        l=x+w*i/len(word)
+        u=x+w*(i+1)/len(word)
+        col="sky!14" if b=="A" else "sea"
+        p.lines.append(fr"\fill[{col}] ({l:.3f},{y-h:.3f}) rectangle ({u:.3f},{y+h:.3f});")
+        p.line(l,y-h,l,y+h,"white",.26)
+
+
+def _joint65(d,zh):
+    p=Plot(zh,"8.1",9.4)
+    tx=p.word
+    c="wf-star-fresh-14-48"
+    nominal,swing=[d["bound"]["results"][model][c] for model in ("nominal","swing")]
+    common=d["joint"]["cases"][c]["both"]
+    spec=(tx("Nominal","名义工况"),tx("High swing","高摆幅"),tx("Shared","共用排程"))
+    p.text(.02,3.77,tx(r"\textbf{STAR 14}   /   48 services",r"\textbf{STAR 14}   /   48 个服务窗"),"west")
+    for x,t,col in ((5.26,"A","sky!14"),(6.51,"B","sea")):
+        p.lines.append(fr"\fill[{col}] ({x},3.665) rectangle ({x+.22},3.875);")
+        p.text(x+.33,3.77,t,"west")
+    p.text(8.21,3.77,r"$k^\star$")
+    x,w=1.76,5.94
+    for i,r in enumerate((nominal,swing,common)):
+        y=3.24-.52*i
+        _strip65(p,r.get("feasible",r.get("word")),x,y,w,.158)
+        p.text(.02,y,spec[i],"west","ink" if i!=2 else "sea")
+        p.text(8.21,y,r"\textbf{"+str(r["upper"])+"}",color="ink" if i!=2 else "sea")
+    for i in (1,8,16,24,32,40,48):
+        l=x+(i-.5)*w/48
+        p.line(l,1.98,l,1.91,"ink")
+        p.text(l,1.73,str(i))
+    p.line(.02,1.44,8.38,1.44)
+    p.text(.02,1.11,tx(r"Shared range / limit ($\ue$)",r"共用排程应变范围 / 限值（$\ue$）"),"west")
+    p.text(4.75,1.11,spec[0])
+    p.text(7.2,1.11,spec[1])
+    p.text(.02,.64,tx("Direct 3-D replay","三维直接回放"),"west","sea")
+    for i,(k,r) in enumerate((("nominal",nominal),("swing",swing))):
+        f=next(t["strain"] for t in d["direct"]["rows"] if t["case"]==c and t["role"]==k and t["word"]==common["word"])
+        p.text(4.75+2.45*i,.64,fr"\textbf{{{f:.2f}}} / {r['threshold']:.2f}",color="sea")
+    return p.finish("jointdesign",tx(
+        r"Separate schedules and one schedule for both loads on a fixed layout. Each cell identifies the active die. The shared schedule must also pass three mesh refinements at high swing. Service durations are suppressed.",
+        r"固定布局下两工况各自的最低换芯排程及共用解。每格表示执行该服务的芯粒，格宽不表示时长。共用解还须通过高摆幅下的三种网格加密。"))
+
+
+def _network65(d,zh):
+    p=Plot(zh,"8.0",9.2)
+    tx=p.word
+    r=next(x for x in d["traffic"]["rows"] if x["case"]=="fbnet-b-imagenet" and x["goal"]=="p95" and x["mode"]=="base")
+    ops=d["operators"][r["case"]]
+    n=len(ops)
+    x,w=.9,7.32
+    p.text(.0,5.25,tx(r"\textbf{FBNet-B}   /   payload per boundary (kB)",r"\textbf{FBNet-B}   /   各算子边界输出张量（kB）"),"west")
+    f=p.grid(x,2.96,w,1.84,(0,430),(0,200,400))
+    for i in range(1,n):
+        z=x+i*w/n
+        height=2*ops[i-1][1]/1000
+        p.line(z,f(0),z,f(height),"grayline",3.2)
+        p.line(z-.056,f(height),z+.056,f(height),"ink",1.)
+    for i in (2,3,7,11,15,19,23):
+        p.text(x+i*w/n,2.68,str(i))
+    for ii,(field,m,b,descr,col) in enumerate((("minimum_k_word","minimum_k","bytes_at_k_witness",tx("Fewest handoffs","换芯次数最少"),"rust"),
+                                            ("word","k","upper",tx("Fewest bytes","传输字节最少"),"sea"))):
+        y=1.66-1.19*ii
+        p.text(0,y+.43,descr,"west",col)
+        p.text(8.26,y+.43,fr"{r[m]}  /  \textbf{{{r[b]:,} B}}","east",col)
+        _strip65(p,r[field],x,y,w,.137)
+        for i in range(1,n):
+            if r[field][i]!=r[field][i-1]:
+                z=x+i*w/n
+                p.line(z,y-.16,z,y+.175,col,.83)
+                p.mark(z,y-.236,col,ii,.062)
+                p.mark(z,f(2*ops[i-1][1]/1000)+.055+ii*.127,col,ii,.057)
+    return p.finish("network",tx(
+        r"FBNet-B at 40 ms and 95\% recovery. Bar heights give payloads (1 kB = 1,000 bytes). Offset circles and squares identify transfers. Delaying the first transfer by one stage avoids a large tensor.",
+        r"FBNet-B 在 40 ms 和 95\% 降幅目标下的两种选择。柱高表示张量大小（1 kB = 1,000 字节）。错开的圆点和方块标明传输边界。首个边界后移一级，避开了大张量。"))
+
+
+def _grid65(d,zh):
+    tx=lambda a,b:b if zh else a
+    rows=[[tx("Load","工况"),tx("Pitch","间距"),r"$h$",tx("Pass","可达"),r"$\sum k^\star$",tx("Calls","次数"),"Q2"],r"\midrule"]
+    for model in ("nominal","swing","time","space","joint"):
+        _,dx,dt=d["grids"][model]
+        r=d["bound"]["results"][model]
+        feasible=[s for s in r.values() if s["upper"] is not None]
+        reduced=sum(d["bounds2"][model][c]["fixed"]<s["upper"] for c,s in r.items() if s["upper"] is not None)
+        rows.append([tx("Nominal","名义") if model=="nominal" else tx("Swing","高摆幅"),
+                     f"{dx:g}",f"{dt:g}",str(len(feasible)),str(sum(s["upper"] for s in feasible)),
+                     str(sum(s["calls"] for s in r.values())),str(reduced)])
+    return table("grids",tx("Minimum budgets at fixed 3-D limits","固定三维限值下的最低预算"),"lrrrrrr",rows,tx(
+        r"Pitch (mm) and step $h$ (ms). Pass counts feasible Q1 cases out of 16. The sum covers these cases. Calls count integer solves. Q2 counts those admitting fewer handoffs with quadratic local elements.",
+        r"空间间距单位为 mm，时间步 $h$ 单位为 ms。各行 16 案，列出一次单元可达案数、其最低换芯总数和整数求解次数。末列为可达案中改用二次局部单元后换芯减少的案数。"),tabsep=2.1)
+
+
+def _two_windows65(d,zh):
+    tx=lambda a,b:b if zh else a
+    head=tx("Method","方法")
+    rows=[r" & \multicolumn{5}{c}{4K} & \multicolumn{5}{c}{16K} & "+tx("Total","合计")+r" \\",
+          r"\cmidrule(lr){2-6}\cmidrule(lr){7-11}",
+          [head,*([r"HV","AUC",r"$D^+$",tx("Hit","达标"),tx("Min","最低")]*2),tx("core-s","核秒")],r"\midrule"]
+    for a in METHODS:
+        row=[tex_method(a)]
+        for j in (0,1):
+            values=[mean(v["scores"][a][j][i] for v in _by_site65(d)) for i in range(3)]
+            scores=[f"{values[0]:.5f}",f"{values[1]:.5f}",f"{1000*values[2]:.3f}"]
+            scores+= [str(_total65(d,a,j,metric)) for metric in ("reach","minimum")]
+            row+=[r"\textbf{"+s+"}" if a=="full" else s for s in scores]
+        row.append(f"{sum(v['paid'][a]['cpu_usec'] for v in d['panels'])/1.e6:,.0f}")
+        rows.append(row)
+    return table("twowindows",tx("Two disjoint windows per source. Frontier quality and decisions over 340 paired runs per method",
+        "每个来源两个不重叠窗口。各方法 340 次配对运行的前沿质量与预算决策"),"lrrrrrrrrrrr",rows,tx(
+        r"Hit and Min count target attainment and attainment at the certified minimum, respectively. Bold marks the best means or counts. $D^+=10^3$ IGD$^+$. Quality averages over ten seeds, then windows, then 17 sources. 4K is a prefix. Costs sum 340 full runs, each including setup and verification.",
+        r"达标与最低分别统计达到目标、在已证最低档达到目标的次数。粗体为最优均值或次数。$D^+=10^3$ IGD$^+$。先平均十个种子，再平均两窗，最后对 17 个来源等权。4K 为 16K 的前缀。费用为 340 次整轨合计，含建核与复核。"),wide=True,tabsep=3.2)
+
+
+def _factor65(d,zh):
+    tx=lambda a,b:b if zh else a
+    rows=[r" & \multicolumn{2}{c}{4K} & \multicolumn{2}{c}{16K} \\",
+          r"\cmidrule(lr){2-3}\cmidrule(lr){4-5}",
+          [tx("Search","搜索"),*([tx("Hit/Min","达标/最低"),"AUC"]*2)],r"\midrule"]
+    for a,l in zip(("observe","separated","parents","both"),tx(("Full","Contiguous","Parents off","Both off"),("完整","仅连续","无父代","两者均关")),strict=True):
+        row=[l]
+        for c in ("4000","16000"):
+            v=[p["factors"][a][c] for p in _by_site65(d)]
+            row+=[str(sum(i["reach"] for i in v))+"/"+str(sum(i["minimum"] for i in v)),f"{mean(i['hv_auc'] for i in v):.6f}"]
+        rows.append(row)
+    return table("factor",tx("Separating window shape from recombination","窗口形状与父代重组的独立作用"),"lrrrr",rows,tx(
+        r"Same 340 runs and targets as the two-window study. Contiguous replaces separated edits with contiguous edits. Disabling parents also disables the overflow step.",
+        r"沿用双窗 340 个位置和原目标。仅连续将分离编辑改为连续编辑。关闭父代时一并关闭依赖父代的溢出检查。"),tabsep=1.8)
+
+
+def _frame65(d,zh):
+    tx=lambda a,b:b if zh else a
+    rows=[r" & \multicolumn{3}{c}{4K} & \multicolumn{3}{c}{16K} \\",
+          r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}",
+          [tx("Ordering","排序"),*([r"HV",r"$k$",r"$k,b$"]*2)],r"\midrule"]
+    for a,tag in zip(("affine","local","nsga2","sample"),tx(("Affine","Local","NSGA-II","Uniform"),("仿射引导","普通邻域","NSGA-II","均匀抽样")),strict=True):
+        row=[tag]
+        for j,n in enumerate(("4000","16000")):
+            v=d["app"]["primary"]["arms"][a][n]
+            row += [f"{v['hv']:.5f}",str(_arm65(d,a,j,"p95_min")),str(_arm65(d,a,j,"p95_joint"))]
+        rows.append(row)
+    return table("frame",tx(r"FBNet assignments at 40 ms and 95\% recovery",r"40 ms、95\% 降幅下的 FBNet 分配"),"lrrrrrr",rows,tx(
+        r"Each method meets the strain target in all 30 runs. $k$ counts minimum handoffs. $k,b$ also requires the smallest payload at that count. HV summarizes the strain--handoff frontier.",
+        r"各方法 30 次均达标。$k$ 为命中最低换芯次数的运行数，$k,b$ 还要求达到该档最少字节。HV 衡量应变与次数的前沿。"),tabsep=2.0)
 COUPON_RESULT = "bac05fe3a5a10651fb13fe08332573b93603f2863673a656ef524a8d85c261f2"
 
 
@@ -927,110 +1419,6 @@ def cap_figure(e,zh):
         r"从定价到最低预算。（a）每个正换芯档与布局另测 128 条。下界高于 16K 最佳值 $10^{-7}\,\ue$ 以上即排除。灰线为随机召回率。（b）圆点为已闭合的最优值，三角形表示可行上界。色带内最少须换芯六次。（c）五条 STAR 上方块表示定价后尚未排除的最低档。分半核验排除了圆点以下各档。除 STAR 13 外，4K 选择均落在圆点上。"))
 
 
-def transport_figure(e,zh):
-    p=Plot(zh,"8.25",9.5)
-    tx=p.word
-    d=archive_choices(e["extra"])
-    m=sorted(d)
-    x=lambda r:1.95+(r-.65)*10.38
-    p.text(0,6.87,tx(r"\textbf{3-D gain at high swing}",r"\textbf{高摆幅实体降幅}"),"west")
-    for i,(label,color) in enumerate(((tx("Nominal","名义选点"),"rust"),(tx("Updated","重评选点"),"sea"))):
-        u=4.55+i*2.02
-        p.mark(u,6.87,color,i,.065)
-        p.text(u+.16,6.87,label,"west",color)
-    p.lines.append(fr"\fill[sea!7] ({x(.9):.3f},.58) rectangle ({x(1)+.086:.3f},6.13);")
-    p.text(.01,6.44,tx("Input","轨迹"),"west")
-    for a in (.7,.8,.9,1):
-        p.text(x(a),6.44,f"{100*a:.0f}"+r"\%")
-        p.line(x(a),.58,x(a),6.13,"ink,densely dashed" if a==.9 else "grayline",.61 if a==.9 else .35)
-    p.text(6.53,6.44,tx("Pick $k$","选取 $k$"))
-    p.text(7.87,6.44,tx("3-D $k$","实体 $k$"))
-    for j,c in enumerate(m):
-        y=5.925-j*.385-(.073 if j>=5 else 0)-(.073 if j>=8 else 0)
-        row=d[c]
-        label=c.split("-")[1]
-        n=c.split("-")[-2]
-        head=dict(germline=tx("Germ.","生殖系"),somatic=tx("Som.","体细胞"),star="STAR")[label]
-        if j in (5,8):
-            p.line(.01,y+.23,8.36,y+.23,"ink!35",.46)
-        p.text(.01,y,head+" "+n,"west")
-        u,v=map(x,(row["local_fraction"],row["after"]))
-        check(x(.64)<=min(u,v)<=max(u,v)<=x(1)+1e-5,"Unexpected range of solid gains")
-        if abs(u-v)>.015:
-            p.line(u,y,v,y,"ink!50",.92)
-            p.mark(u,y,"rust",0,.067)
-            p.mark(v,y,"sea",1,.055)
-        else:
-            check(row["local"]==row["new"],"Coincident decisions")
-            p.lines.append(fr"\draw[rust,line width=.72pt] ({u:.3f},{y:.3f}) circle (.098);")
-            p.mark(v,y,"sea",1,.044)
-        # A printed dot can straddle 90%. Keep the coordinate exact and label the side.
-        if 0 < .9-row["after"] < .002:
-            p.text(v+.115,y,fr"{100*row['after']:.2f}\%","west","sea")
-        if 0 < .9-row["local_fraction"] < .002:
-            p.text(u-.115,y,fr"{100*row['local_fraction']:.2f}\%","east","rust")
-        p.text(6.53,y,fr"${row['local']}\!\rightarrow\!{row['new']}$",
-               color="sea" if row["passed"] and not row["local_ok"] else "ink")
-        p.text(7.87,y,f"{row['first']}/{row['least']}")
-    p.line(0,.53,8.36,.53,"ink",.52)
-    after=sum(s["passed"] for s in d.values())
-    for j,(label,key) in enumerate(((tx("Own 4K","本法 4K"),"local_ok"),(tx("Pooled 16K","合并 16K"),"low"))):
-        before=sum(s[key] for s in d.values())
-        p.text(.02+j*4.22,.22,label+fr" ${before}/{len(d)}\rightarrow {after}/{len(d)}$","west","sea" if j==0 else "ink")
-    changed=[c.split("-")[-2] for c in m if d[c]["low"]!=d[c]["local_ok"]]
-    check(changed==["12","13"] and all(d[c]["low"] or not d[c]["local_ok"] for c in m),
-          "Changed nominal threshold sensitivity")
-    old=sum(r["low"] for r in d.values())
-    local=sum(r["local_ok"] for r in d.values())
-    return p.finish("tradeoff",tx(
-        fr"Fraction of the best archived solid reduction, retaining each layout. Within the same 4K frontier, updating the 90\% rule raises hits from {local} to {after}. A pooled nominal target gives {old} initially (STAR 12 and 13 also pass). Rings show unchanged picks. The last column gives the lowest successful count in CyclePareto / all archives. The first eight rows are Sarek.",
-        fr"保留各自布局，按实体存档最大降幅归一。沿用本法 4K 前沿九成规则，重评使达标数由 {local} 增至 {after}。若名义目标来自合并前沿，原有 {old} 条达标（多出 STAR 12、13）。套圈为选择未变，末列为本法与全部存档中最低达标次数。前八行属 Sarek。"))
-
-
-def work_figure(e,zh):
-    p=Plot(zh,"8.3",9.45)
-    tx=p.word
-    rank=e["extra"]["rank"]["rank"]
-    p.text(.02,5.53,tx(r"\textbf{(a) Top-five matches out of 80}",r"\textbf{(a) 前五名命中数（共 80 个位置）}"),"west")
-    for i,label in enumerate((tx("Three rates","三权重"),tx(r"Constant ($Q=0$)",r"恒速（$Q=0$）"))):
-        u=2.36+3.00*i
-        col=("sea","rust")[i]
-        p.mark(u,5.11,col,i,.071)
-        p.text(u+.14,5.11,label,"west",col)
-    for j,(key,label) in enumerate(zip(("seven","kelvin","power"),
-          tx(["Linear (7)","Kelvin (4)",r"$\nu=3.53$"],["线性七项","Kelvin 四项",r"$\nu=3.53$"]),strict=True)):
-        y=4.62-j*.545
-        p.text(.02,y,label,"west")
-        for i,k in enumerate(("weighted","proxy")):
-            h=rank[key][k]["hits"]
-            u=2.36+3.00*i
-            col=("sea","rust")[i]
-            p.lines.append(fr"\fill[grayline!40] ({u:.3f},{y-.111:.3f}) rectangle ({u+2:.3f},{y+.111:.3f});")
-            p.lines.append(fr"\fill[{col}] ({u:.3f},{y-.111:.3f}) rectangle ({u+h/40:.3f},{y+.111:.3f});")
-            p.text(u+2.17,y,r"\textbf{"+str(h)+"}","west",col)
-    p.line(.02,3.19,8.06,3.19)
-    p.text(.02,2.90,tx(r"\textbf{(b) Mean work ratio, pure Norton (lower is better)}",
-                         r"\textbf{(b) 纯 Norton 模型的平均决策耗散比（越低越好）}"),"west")
-    u=lambda j:1.63+(1.,2.,3.53)[j]*2.08-2.08
-    y=p.grid(.93,.53,7.04,1.86,(.65,1.03),(.7,.8,.9,1))
-    for i,k in enumerate(("weighted","proxy")):
-        col=("sea","rust")[i]
-        for j,n in enumerate(("1","2","3.53")):
-            o=e["extra"]["power"]["summary"][n][k]
-            val=o["mean_ratio"]
-            if j:
-                p.line(u(j-1),y(last),u(j),y(val),col+(",densely dashed" if i else ""),1.0)
-            p.mark(u(j),y(val),col,i,.065)
-            above=(not i) if j else bool(i)
-            p.text(u(j),y(val)+(.256 if above else -.247),f"{val:.3f}",color=col)
-            last=val
-    for j,n in enumerate(("1","2","3.53")):
-        p.text(u(j),.063,fr"$\nu={n}$")
-    return p.finish("decision",tx(
-        r"Ranking reversal relative to AABB. (a) Agreement with the five best numerical replays in each of 16 samples of 50 candidates. (b) For the original nominations, integrate the three pure Norton rates at each exponent. A rejected switch retains a ratio of one.",
-        r"以 AABB 为参照时焊料本构对选择的影响。（a）16 组各抽取 50 条，与材料积分给出的前五名比较。（b）固定原提名，每个指数均按三种速率积分纯 Norton 模型。比值越小越好，沿用原排程时记一。"))
-
-
 def table(label,caption,columns,rows,note="",*,wide=False,tabsep=3.3):
     env = "table*" if wide else "table"
     body = [r if isinstance(r,str) else " & ".join(r)+r" \\" for r in rows]
@@ -1075,60 +1463,37 @@ def signed(text):
     return ("$-$"+text[1:]) if text.startswith("-") else text
 
 
-def nfe_table(e,zh,*,external=False):
+def nfe_table(e,zh):
     tx=lambda a,b:b if zh else a
     main=e["fixed"]
     q=main["q"]
     h=e["extra"]["held"]
-    family=e["families"]["execution" if external else "two-budget"]
-    cap="16K"
-    core=tx("Paid","实付") if external else tx("Search / paid","搜索 / 实付")
-    heads=[r"HV$\uparrow$",r"AUC$\uparrow$",r"$D^+\!\downarrow$",tx("W/T/L","胜/平/负"),"CPU"]
-    blocks=heads+([tx("Hit/Min","达标/最低")] if external else [core])
-    hh=_audit_followups(e) if external else {}
-    rows=[[tx("Method","方法"),*(r"\multicolumn{"+str(len(blocks))+"}{c}{"+k+r" NFE}" for k in ("4,000","16,000")),
-          *([core] if external else [])],
-          r"\cmidrule(lr{5pt}){2-7}\cmidrule(l{5pt}r){8-13}",
-          ["",*blocks,*blocks,*([cap] if external else [])],r"\midrule"]
+    cap=tx("Frontier quality on development workloads and held-out executions",
+           "开发负载与留出执行的前沿质量")
+    blocks=[r"HV$\uparrow$",r"AUC$\uparrow$",r"$D^+\!\downarrow$"]
+    labels=tx(("Development","Held out"),("开发","留出"))
+    titles=[lab+" --- "+count for lab in labels for count in ("4K","16K")]
+    rows=[[tx("Method","方法"),*(r"\multicolumn{3}{c}{"+k+"}" for k in titles)],
+          r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(lr){11-13}",
+          ["",*(4*blocks)],r"\midrule"]
     for k in METHODS:
         row=[tex_method(k)]
-        for j,n in enumerate((4000,16000)):
-            for m in METRICS:
-                obs=({a:h["means"][str(n)][a][m] for a in METHODS} if external else q["means"][n][m])
-                val=obs[k]
-                best=(min if m=="igd_plus" else max)(obs.values())
-                view=f"{1000*val:.3f}" if m=="igd_plus" else f"{val:.5f}"
-                row.append(r"\textbf{"+view+"}" if val==best else view)
-            row.append("---" if k=="full" else "{wins}/{ties}/{losses}".format(**get_test(family,k,"final_hv",n)))
-            cpu=(h["paid"][k]["median_cpu_s"][j] if external else q["paid"][n][k]["median_method_s"])
-            row.append(f"{cpu:.2f}")
-            if not external:
-                met=main["meter"][str(n)][k]
-                near(met["paid_us"]/1e6,q["paid"][n][k]["cpu_s"],"Paid fixed-budget cost")
-                row.append(f"{met['search_ns']/1e9:,.0f} / {met['paid_us']/1e6:,.0f}")
-            else:
-                counts=[(u,r["k"]) for r in hh.values() if r["k"] for u in r["uses"][k][j]]
-                row.append(f"{sum(u is not None for u,m in counts)}/{sum(u==m for u,m in counts)}")
-        if external:
-            row.append(f"{h['paid'][k]['cpu_usec']/1e6:,.0f}")
+        for external in (False,True):
+            for n in (4000,16000):
+                for m in METRICS:
+                    obs=({a:h["means"][str(n)][a][m] for a in METHODS} if external else q["means"][n][m])
+                    val=obs[k]
+                    best=(min if m=="igd_plus" else max)(obs.values())
+                    view=f"{1000*val:.3f}" if m=="igd_plus" else f"{val:.5f}"
+                    row.append(r"\textbf{"+view+"}" if val==best else view)
         rows.append(row)
-        if k=="full":
-            rows.append(r"\midrule")
-    common=tx(r"Bold marks best mean quality. $D^+=10^3$ IGD$^+$. W/T/L compares CyclePareto's terminal HV with each row by calendar. CPU is median search time (s). ",
-              r"粗体为最优均值。$D^+=10^3$ IGD$^+$。胜/平/负按时序比较本法与各行的终点 HV。CPU 为搜索中位秒。")
-    if external:
-        cap=tx("Frontier quality and target attainment on 16 held-out executions","16 条留出轨迹的前沿质量与目标达成情况")
-        p=max(t["holm_p"] for t in family)
-        notes=tx(r"Paid covers 160 runs in core-seconds including the 4K checkpoint. Hit/Min counts 90\% hits / minimum hits in 140 runs on 14 nonflat inputs. "+fr"Separate 36-test family, maximum adjusted $p={p:.5f}$.",
-                 r"实付为 160 条整轨核秒，含 4K 截点。达标/最低为 14 条有降幅时序、共 140 次运行中的九成达标数与最低档命中数。"+fr"独立的 36 项检验最大校正 $p={p:.5f}$。")
-    else:
-        cap=tx("Strain--transfer frontier quality on the 12 development workloads","12 条开发负载上的应变与换芯前沿质量")
-        p=max(t["holm_p"] for t in family)
-        notes=tx(r"20 seeds each. 4K replays the 16K prefix. Search and paid totals cover 240 runs in core-seconds. Paid includes setup and checks. All 36 tests favor CyclePareto "+fr"(Holm $p\le {math.ceil(p*1e5)/1e5:.5f}$), with no adverse workload mean.",
-                 r"每案 20 种子，4K 回放 16K 前缀。搜索和实付均为 240 轨总核秒，后者含建核和复核。"+fr"同预算 36 项检验均有利于 CyclePareto（Holm $p\le {math.ceil(p*1e5)/1e5:.5f}$），逐案均值无负项。")
-    return table("held" if external else "nfe",cap,
-          r"lrrrrrr@{\hspace{11pt}}rrrrrr"+(r"@{\hspace{8pt}}r" if external else ""),
-          rows,common+notes,wide=True,tabsep=1.4)
+        if k=="full":rows.append(r"\midrule")
+    p=max(t["holm_p"] for t in e["families"]["two-budget"])
+    s=math.ceil(p*1e5)/1e5
+    notes=tx(r"Bold marks the best mean. $D^+=10^3$ IGD$^+$. The development panel (12 workloads, 20 seeds) has no workload-mean loss across 36 contrasts (Holm $p\le "+f"{s:.5f}"+r"$). The 16 held-out executions (ten seeds) form a separate family with a pooled reference per execution.",
+             r"粗体为最优均值。$D^+=10^3$ IGD$^+$。开发组 12 案、每案 20 种子，36 项同预算对照均无逐案均值落后（Holm $p\le "+f"{s:.5f}"+r"$）。16 条留出执行各用十个种子与各自的合并参考前沿，单独检验。")
+    return table("nfe",cap,r"lrrr@{\hspace{10pt}}rrr@{\hspace{10pt}}rrr@{\hspace{10pt}}rrr",
+                 rows,notes,wide=True,tabsep=1.6)
 
 
 def ablation_table(e,zh):
@@ -1152,34 +1517,6 @@ def ablation_table(e,zh):
         "lrrr",rows,tx(
         r"120 paired runs per removal. Positive favors inclusion. Quality units are $10^{-3}$. Bold marks Holm $p<.05$ over 15 tests. Dashes indicate identical order and quality.",
         r"每项 120 对。正值表示保留有利，质量以 $10^{-3}$ 计。粗体为 15 项 Holm 校正 $p<.05$，破折号表示同序同质。"),tabsep=2.3)
-
-
-def clock_table(e,zh):
-    tx = lambda a,b:b if zh else a
-    control = e["timed"]["ports"]["cold"]
-    rows = [[r"\multicolumn{5}{c}{"+tx("(a) CyclePareto with a common projected scorer","（a）各法共用投影计分器时 CyclePareto 的优势")+"}"],
-            [tx("Control","对照"),r"\multicolumn{2}{c}{10 s}",r"\multicolumn{2}{c}{30 s}"],
-            r"\cmidrule(lr){2-3}\cmidrule(lr){4-5}",
-            ["",*([r"$\Delta$AUC",r"$\Delta$IGD$^+$"]*2)],r"\midrule"]
-    for k in EXTERNAL:
-        row = [tex_method(k)]
-        for t in ("10","30"):
-            for metric in ("hv_auc","igd_plus"):
-                y = get_test(e["families"]["ports-common-"+t],k,metric)
-                check(y["superior"],"Shared scorer contrast")
-                row.append(r"\textbf{"+f"{1e3*y['mean']:.3f}"+"}")
-        rows.append(row)
-    rows.extend([r"\midrule",[r"\multicolumn{5}{c}{"+tx("(b) Projection versus full waveforms in CyclePareto",
-                   "（b）同一搜索内投影相对完整波形的优势")+"}"],r"\addlinespace[2pt]",
-            [tx("CPU","时限"),tx("Added NFE","新增实评"),r"$\Delta$AUC",r"$\Delta$HV",r"$\Delta$IGD$^+$"],r"\midrule"])
-    for t in ("10","30"):
-        m = control["mean"]
-        rows.append([t+" s",r"\textbf{"+f"{m['nfe_'+t]:,.1f}"+"}",r"\textbf{"+f"{m['hv_auc_'+t]*1e3:.3f}"+"}",
-                     *[signed(f"{m[k+'_'+t]*1e3:.3f}") for k in ("hv","igd_plus")]])
-    return table("cpu",tx("Search and scoring at equal CPU time","相同 CPU 时间下搜索与计分的独立贡献"),
-                 "lrrrr",rows,tx(
-        r"120 pairs. Timed descent uses 64/32 evaluations per layer instead of 256/128 and revisits productive layers once. Positive quality gains ($10^{-3}$) favor CyclePareto. Bold marks Holm $p<.05$ for (a) 12 contrasts per cutoff and (b) two cutoffs per metric (time-averaged HV or NFE). Endpoints in (b) are descriptive.",
-        r"120 对。每层首遍由 256/128 评改为 64/32 评，回访有效层一次。正向质量增益以 $10^{-3}$ 计。粗体为 Holm 校正 $p<.05$。（a）每档 12 项。（b）时间平均 HV 和 NFE 分别跨两档校正，终点仅描述。"),tabsep=1.8)
 
 
 def scale_table(e,zh):
@@ -1207,49 +1544,6 @@ def scale_table(e,zh):
     return table("scale",tx("CycleOpt on 96 to 192 windows","96 至 192 个服务窗下的 CycleOpt"),
          "lrrrrrr",rows,tx(r"Control minus CycleOpt strain ($\ue$) and added evaluations per CPU second ($\Delta f$). The 12 extension and ten stress executions use ten seeds each. Bold denotes Holm $p<.05$ in the four external, two branch or nine ablation tests per suite.",
          r"应变降幅为对照减 CycleOpt（$\ue$），$\Delta f$ 为每 CPU 秒新增实评。扩展组 12 条，压力组十条，各十种子。各组的四项外部、两项分支与九项消融分别作 Holm 校正，粗体表示 $p<.05$。"),tabsep=1.3)
-
-
-def solid_table(e,zh):
-    tx = lambda a,b:b if zh else a
-    d = e["solid"]["physical"]
-    rows = [[tx("Execution","执行轨迹"),r"\multicolumn{5}{c}{+0.5 K}",r"\multicolumn{5}{c}{+1.0 K}"],
-            r"\cmidrule(lr){2-6}\cmidrule(lr){7-11}",
-            ["",*([r"$G$",r"$G_{\rm s}$",r"$A$",r"$A_*$",r"$B_*$"]*2)],r"\midrule"]
-    for c,label in zip(sorted({s.split("/")[0] for s in d}), SHORT, strict=True):
-        out = [label]
-        for arm in ("half","one"):
-            x = d[c+"/"+arm]
-            out.extend([f"{x[6]:.2f}",f"{min(x[:3]):.2f}"])
-            out.extend(signed(f"{1000*v:.3f}" if abs(v)<.01 else f"{1000*v:.1f}") for v in x[3:6])
-        rows.append(out)
-    return table("solid",tx("Same-schedule checks across six reduced grids and three solid meshes at high swing",
-                              "高摆幅下同排程的六个降阶网格与三个实体网格核验"),"lrrrrrrrrrr",rows,tx(
-        r"Minimum strain gains $G,G_{\rm s}$ in $\ue$, margins in mK. $A_*$ deducts mesh shifts from the raw margin $A$. $B_*$ uses the solid control temperature. Only VarLociraptor at 0.5 K moves B to the edge. Layouts are fixed across models.",
-        r"$G,G_{\rm s}$ 为两模型的最小应变降幅（$\ue$），热余量以 mK 计。$A_*$ 从 $A$ 扣除网格变化，$B_*$ 改用实体参照。跨模型保留各自布局，仅 VarLociraptor 在 0.5 K 将 B 移至边缘。"),wide=True,tabsep=3.1)
-
-
-def joint_table(e,zh):
-    tx=lambda a,b:b if zh else a
-    items=e["inputs"]["joint"]
-    rows=[[tx("Execution","执行轨迹"),r"\multicolumn{5}{c}{+0.5 K}",r"\multicolumn{5}{c}{+1.0 K}"],
-          r"\cmidrule(lr){2-6}\cmidrule(lr){7-11}",
-          ["",*([r"$\Delta k$",r"$\Delta E$",r"$G_{\rm s}$",r"$B_*$",r"$W$"]*2)],r"\midrule"]
-    for c,label in zip(sorted({key.split("/")[0] for key in items}),SHORT,strict=True):
-        row=[label]
-        for tier in ("half","one"):
-            record=items[c+"/"+tier]
-            q=record["evidence"]
-            delta=ring_count(record["schedule"])-ring_count(record["control"])
-            energy=record["tradeoff"]["energy_delta_mJ"]
-            check(abs(energy-e["inputs"]["layout"]["trace"]["setup_energy_mJ"]*delta)<1e-9,"Joint pulse energy (mJ)")
-            check(q["work_pass"] and q["solid_paired_K"]>=0 and q["solid_gain_ue"]>0,"Unaccepted joint example")
-            row.extend([signed(f"{delta:+d}"),signed(f"{energy:+.2f}"),f"{q['solid_gain_ue']:.2f}",
-                        f"{1000*q['solid_paired_K']:.1f}",f"{q['max_ratio']:.4f}"])
-        rows.append(row)
-    return table("joint",tx("Interior placement with joint strain, temperature and work screening",
-        "内侧布局下同时考虑应变、温度与耗散的选型结果"),"lrrrrrrrrrr",rows,tx(
-        r"Eight interior schedules, original controls. Columns give extra transfers and energy (mJ), least solid strain gain ($\ue$), control-relative margin (mK) and worst upper work ratio. Intrepid 2010, Mira 2014, Sarek and Snakemake reuse one choice across limits.",
-        r"沿用原参照，选取八条内侧排程。依次为换芯与能量增量（mJ）、最小实体应变降幅（$\ue$）、参照相对热余量（mK）、最坏耗散比上端。Intrepid 2010、Mira 2014、Sarek 与 Snakemake 各复用同一排程。"),wide=True,tabsep=3.0)
 
 
 def rule_table(e,zh):
@@ -1292,20 +1586,6 @@ def temperature_table(e,zh):
                 "相同换芯上限下按峰温选型的代价"),"lrrrrrr",rows,note,tabsep=1.2)
 
 
-def residual_table(e,zh):
-    tx=lambda a,b:b if zh else a
-    rows=[["STAR",r"$J_{\rm lim}$",r"$k^\star$",r"$U_{k^\star}$",tx("Tested $k$","排除档"),
-           tx("Scored","复算"),r"$\min\Delta$"],r"\midrule"]
-    for z in _bracket_cases(e):
-        counts=",".join(map(str,z["counts"]))
-        rows.append([z["id"],f"{z['limit']:.3f}",str(z["count"]),f"{z['attained']:.3f}",counts,
-                     str(z["full"]),f"${z['margin']:+.3f}$"])
-    return table("split",tx("Minimum counts resolved by excluding cheaper visits",
-                    "分半排除低档后判清的最低换芯数"),"lrrrrrr",rows,tx(
-        r"$U_{k^\star}$ is feasible. Scored counts additional waveforms after pruning. $\Delta=J-(J_{\rm lim}+10^{-6})$ in $\ue$, evaluated on these survivors only.",
-        r"$U_{k^\star}$ 为可行上界。复算列只计筛后追加的波形。$\Delta=J-(J_{\rm lim}+10^{-6})$，单位为 $\ue$，仅在这些候选中取最小值。"),tabsep=1.5)
-
-
 def displacement_table(e,zh):
     tx=lambda a,b:b if zh else a
     u=_volume_readback(e["extra"],e["checks"]["volume"])
@@ -1322,35 +1602,6 @@ def displacement_table(e,zh):
                      "同一排程下实体与降阶应变偏差的来源"),"lrr",rows,tx(
         r"Mean $\ue$ across 242 designs per load. The first row reports magnitude. The next row changes the driving field while retaining the strip model. The final three average marginal changes over all six substitution orders.",
         r"每个工况 242 项设计的均值（$\ue$）。首行列出绝对量级。第二行只换驱动温场，保留条带。其余三项为全部六种替换顺序的平均边际差。"),tabsep=2.5)
-
-
-def choice_table(e,zh):
-    tx=lambda a,b:b if zh else a
-    cases=("wf-star-fresh-16-48","wf-somatic-fresh-08-48")
-    f=_installed_intervals(e)
-    a=_absolute_designs(e,_conditional_choices(e["extra"]))
-    limits=(28.,57.5)
-    check(all(f[c]["U"]<v<f[c]["T"] for c,v in zip(cases,limits,strict=True)),
-          "Rounded design targets lie outside the proven intervals")
-    rows=[[tx("Specification or check","规格与核验"),"STAR 16","Sarek S08"],r"\midrule",
-          tx(r"\multicolumn{3}{l}{\textit{Nominal reduced model, either layout or interior only}}\\",
-             r"\multicolumn{3}{l}{名义降阶，双布局择优或固定内侧}\\"),
-          [tx("Limit","限值"),*(f"{v:.2f}" for v in limits)],
-          [tx("Excluded through","排除至"),*(str(f[c]["k"]-2) for c in cases)],
-          [tx(r"Minimum $k$ / interior $J$","最低档 / 内侧应变"),
-           *(f"{f[c]['k']} / {f[c]['U']:.2f}" for c in cases)],r"\midrule",
-          tx(r"\multicolumn{3}{l}{\textit{High-swing 3-D solid, fixed interior}}\\",
-             r"\multicolumn{3}{l}{高摆幅三维实体，固定内侧}\\"),
-          [tx("Limit","限值"),*(f"{a[c]['limit']:.0f}" for c in cases)],
-          [tx(r"First check, $k$ / $J$","首查换芯数 / 应变"),
-           *(f"{a[c]['initial']} / {a[c]['score']:.2f}" for c in cases)],
-          [tx(r"Second check, $k$ / $J$","复查换芯数 / 应变"),
-           *(f"{a[c]['final']} / {a[c]['value']:.2f}" if a[c]["tries"]>1 else "---" for c in cases)],
-          [tx(r"Least saved $k$ / $J$","存档最低档 / 应变"),
-           *(f"{a[c]['least']} / {a[c]['reached']:.2f}" for c in cases)]]
-    return table("choice",tx("Handoff budgets for specified strain limits","给定应变限值时的换芯预算"),
-        "lrr",rows,tx(r"Ranges in $\ue$. Both choices start from the first seed. Exclusions use separate proofs. The last row inspects all seven 4K archives after solid replay.",
-        r"应变单位为 $\ue$。两例取首个种子，低档排除另行证明。末行回看七法 4K 存档的全部实体验算结果。"),tabsep=1.2)
 
 
 def _site_values(e,put):
@@ -1421,51 +1672,22 @@ def _site_values(e,put):
     put("strSat",get_test(e["families"]["pair-stress/solvers"],"cp-sat-lns","strain_at_30_cpu_s_ue")["mean"],".2f")
 
 
-def _site_interval(lo,hi,sep="–"):
-    return str(lo) if lo==hi else f"{lo}{sep}{hi}"
-
-
-def sites_table(e,zh):
-    q=_audit_sites(e)
-    all_cases=q["cases"]
-    def tr(a,b):
-        return b if zh else a
-    def row(label,which):
-        sub={s:r for s,r in all_cases.items() if which(r)}
-        vals=[_site_totals(sub,k) for k in METHODS[:2]]
-        return [label,str(len(sub)),str(len(sub)*len(SEEDS)),
-                *(str(a[0]) for a in vals),*(_site_interval(*a[1],sep="--") for a in vals)]
-    rows=[tr(r"Group & Sources & Runs & \multicolumn{2}{c}{Target hits} & \multicolumn{2}{c}{Minimum hits} \\",
-             r"分组 & 来源 & 轨次 & \multicolumn{2}{c}{达标} & \multicolumn{2}{c}{最低档达标} \\"),
-          r"\cmidrule(lr){4-5}\cmidrule(lr){6-7}",
-          ["","","","CP",r"$\epsilon$H","CP",r"$\epsilon$H"],r"\midrule"]
-    for key,en,cn in (("hpc","HPC","高性能计算"),("grid","Grid","网格"),("cloud","Cloud","云任务"),("workflow","Workflow","工作流")):
-        rows.append(row(tr(en,cn),lambda x:x["domain"]==key))
-    rows.extend([r"\midrule",
-                 row(tr("No transfer","零换芯"),lambda x:x["interval"][1]==0),
-                 row(tr("1--2 visits","访问 1--2 段"),lambda x:0<x["interval"][1]<=4),
-                 row(tr(r"$\ge 3$ visits",r"访问 $\ge 3$ 段"),lambda x:x["interval"][0]>=6),
-                 r"\midrule"])
-    rows.append([r"\textbf{"+s+"}" for s in row(tr("All","合计"),lambda r:True)])
-    return table("sites",tr("Reaching the strain target at 4K across independent sources",
-                           "独立来源上 4K 评价的应变达标情况"),"lrrrrrr",rows,
-        tr(r"CyclePareto (CP) and $\epsilon$-HiGHS ($\epsilon$H), ten seeds per source. The two groupings partition the same runs. Visits to B follow from lower bounds. Ranges include both open minima.",
-           r"每个来源十对种子。CP 和 $\epsilon$H 分别为 CyclePareto 和 $\epsilon$-HiGHS。上、下两组按来源类型和已证的 B 访问段需求划分同一批轨迹。区间包含两项未闭合最低档。"),
-        tabsep=2.3)
-
-
 def floats(e,zh):
     # The portable reader can replay all the vector plates without the research modules.
     inputs = e["inputs"]
     d = dict(response={"boundaries":inputs["boundaries"],"physics":{"wluf-two-layouts":inputs["layout"]}},
              matched={"pairs":inputs["physical_pairs"]},signals=inputs["signals"],
              old_corner=e["checks"]["review"]["old_corner"])
-    main = e["fixed"]
-    return {"lead":intro_plot(d,zh,e["targeted"]["solid"]["pairs"],inputs["joint"][LEAD]),"physical":package_plot(d,zh),"wave":signal_plot(d,zh),
-            "trajectory":progress_figure(e,zh),"caps":cap_figure(e,zh),"tradeoff":transport_figure(e,zh),"decision":work_figure(e,zh),
-            "model":rules_table(inputs,zh),"nfe":nfe_table(e,zh),"sites":sites_table(e,zh),
-            "peak":temperature_table(e,zh),"split":residual_table(e,zh),"opening":displacement_table(e,zh),"choice":choice_table(e,zh),"held":nfe_table(e,zh,external=True),"ablation":ablation_table(e,zh),
-            "cpu":clock_table(e,zh),"scale":scale_table(e,zh),"solid":solid_table(e,zh),"rules":rule_table(e,zh),"joint":joint_table(e,zh)}
+    design=e["design65"]
+    return {"jointdesign":_joint65(design,zh),
+            "lead":intro_plot(d,zh,e["targeted"]["solid"]["pairs"],inputs["joint"][LEAD]),
+            "physical":package_plot(d,zh),"wave":signal_plot(d,zh),
+            "trajectory":progress_figure(e,zh),"caps":cap_figure(e,zh),"network":_network65(design,zh),
+            "model":rules_table(inputs,zh),"opening":displacement_table(e,zh),"grids":_grid65(design,zh),
+            "twowindows":_two_windows65(design,zh),"nfe":nfe_table(e,zh),
+            "peak":temperature_table(e,zh),"ablation":ablation_table(e,zh),"factor":_factor65(design,zh),
+            "scale":scale_table(e,zh),"frame":_frame65(design,zh),
+            "rules":rule_table(e,zh)}
 
 
 def family_gains(e,arm):
@@ -1996,29 +2218,6 @@ def _source_counts(e):
                 y=[(k,r["k"]) for r in cases for k in r["uses"][a][i]]
                 out[group,n,a]=(sum(k is not None for k,_ in y),sum(k==q for k,q in y),len(y))
     return out
-
-
-def _absolute_designs(e,choices):
-    """First apply the same unlabelled ordering, then look up the actual solid pass and the archive floor."""
-    inside=placement_study(e["extra"])["inside"]
-    result={}
-    for c,limit in (("wf-star-fresh-16-48",400.),("wf-somatic-fresh-08-48",980.)):
-        rule=choices["swing"][c]
-        ps=inside[c]["points"]
-        own={p["k"]:p for p in ps if "full" in p["owners"]}
-        selected=own[rule["first"]]
-        second=own[rule["best"]]
-        def response(p):
-            return p["swing"]["solid"]
-        last=selected if response(selected)<=limit else second
-        least=min((p for p in ps if response(p)<=limit),key=lambda p:(p["k"],response(p)))
-        check(response(last)<=limit and last["k"]>=least["k"]>0,"Failed two-choice readback")
-        before=min(response(p) for p in ps if p["k"]<least["k"])
-        check(before>limit,"Wrong archive minimum")
-        result[c]=dict(limit=limit,initial=selected["k"],score=response(selected),final=last["k"],
-                       value=response(last),tries=1+int(selected!=last),least=least["k"],
-                       reached=response(least),owners=least["owners"],before=before)
-    return result
 
 
 def _conditional_choices(extra):
@@ -2875,6 +3074,7 @@ def numerals(e):
     put("jsol",ph["joint"][0][0])
     _mechanism_values(e,put)
     _site_values(e,put)
+    _values65(e["design65"],put)
     return v
 JOINT_RECORD = "564939ccdf277721e31d8997492b156f7727dc38b13eb23eabb0c74e5fb2a4c9"
 FORMAL_SIZES = {'price-nfe': 12, 'two-budget': 36, 'endpoint': 14, 'price-ablation': 15, 'unseen': 3, 'execution': 36, 'nonlinear': 6, 'single-rate': 2, 'ports-common-10': 12, 'ports-common-30': 12, 'ports-throughput': 2, 'ports-integral': 2, 'ports-disable': 4, 'ports-cost': 2, 'lookup-common-10': 12, 'lookup-common-30': 12, 'lookup-throughput': 2, 'lookup-integral': 2, 'lookup-disable': 4, 'lookup-cost': 4, 'pair-extension/solvers': 4, 'pair-extension/branch': 2, 'pair-extension/ablation': 9, 'pair-stress/solvers': 4, 'pair-stress/branch': 2, 'pair-stress/ablation': 9}
@@ -3629,6 +3829,8 @@ def _audit_followups(e):
 def audit(data):
     check_joint_population(data)
     f=data["families"]
+    check(digest(encode(data["design65"]))==DESIGN_LOCK,"Changed precision observations")
+    _audit_design65(data["design65"])
     _audit_sites(data)
     _volume_readback(data["extra"],data["checks"]["volume"])
     _peak_results(data["extra"],data["checks"]["temperature"])
@@ -3881,3 +4083,4 @@ def decision_profiles(e):
         buf.extend(f"{n:010d} 00000 n \n".encode())
     buf.extend(f"trailer\n<< /Root 1 0 R /Size {len(obj)+1} >>\nstartxref\n{pos}\n%%EOF\n".encode())
     return bytes(buf)
+DESIGN_LOCK = '11b148ab11e72bbe303887805369a0b0e92715eef30c2061cf63ae4102c6d3db'
