@@ -16,8 +16,10 @@ evaluation data and tools for two reproducibility tasks.
 ## Recalculate the paper results
 
 Use CPython 3.11 or later with the standard library including `lzma`. Run from the repository root.
-The v6.3 verifier checks 400 peak-temperature searches, 538 matched solid replays
-and 18 mesh refinements using stored observations. Fresh runs are described below.
+The v6.4 verifier includes 1,190 search trajectories from 17 additional public sources.
+It also checks 400 peak-temperature searches, 538 matched solid replays and 18 mesh
+refinements using stored observations. The first command below performs the full offline
+check. The other two report the original development and held-out panels separately.
 
 ```sh
 python -I -S -B verify.py --out results
@@ -32,9 +34,10 @@ the bilingual tables and plots. A failed check exits with a nonzero status.
 | Output | Interpretation |
 |---|---|
 | `results/numbers.json` | Numerical fields in the article, keyed by quantity |
-| `results/tests.csv` | 224 tests in 26 families plus 8 paired peak-temperature contrasts in 2 families. Positive effects favor the named strain method for peak comparisons and the proposed method otherwise |
-| `results/fronts.csv` | Endpoints at 4,000 and 16,000 evaluations for seven methods and 2,800 case–seed–method trajectories |
-| `results/en/` and `results/zh/` | Vector figure and table fragments (20 per language) |
+| `results/tests.csv` | 270 tests in 30 families, including 8 paired peak-temperature contrasts and 38 cross-source comparisons. Positive effects favor the named strain method for peak comparisons and the proposed method otherwise |
+| `results/sites.json` | Results by source, decision counts and the two new test families (`sites-frontier` and `sites-decision`) |
+| `results/fronts.csv` | Endpoints at 4,000 and 16,000 evaluations for the original development and held-out panels (2,800 case–seed–method trajectories) |
+| `results/en/` and `results/zh/` | Vector figure and table fragments (21 per language) |
 | `results/decision-profiles.pdf` | Per-workload transfer brackets and time-to-target bands for the seven methods |
 | `development.json` and `held.json` | Per-case effects, two independent 36-test families and descriptive cross-budget HV comparisons |
 
@@ -43,6 +46,22 @@ has 16 additional executions and 10 seeds per method. Each case gets one vote af
 At matched budgets each panel passes all 36 one-sided comparisons against the six controls.
 In the separate comparison of 4K versus 16K mean hypervolume, the signs against ε-HiGHS are
 8/4/0 and 10/5/1 (wins/ties/losses), respectively.
+
+### Cross-source replication
+
+The third panel uses one 48-task window from each of 17 sources spanning HPC, grid,
+cloud and workflow records. Seven methods share ten seeds per window. Each 16K run
+retains its 4K prefix. The 36 one-sided frontier comparisons use source means.
+The two 4K decision comparisons against ε-HiGHS use a separate two-sided Holm family
+and retain all 170 pairs. The verifier recomputes both families from stored observations.
+
+CyclePareto reaches the strain target in 155 pairs and ε-HiGHS in 98. The minimum
+transfer count is certified for 15 sources. The remaining possible counts are even,
+from 12 to 22 for Wien2k and from 12 to 16 for Pegasus. For each open interval, the
+observed upper bound is either minimal or a lower count is feasible. In the latter
+case neither method has a recorded minimum-count hit. The verifier checks all four
+combinations. It reports 137–139 hits versus 96 and the least favorable adjusted
+probability for each decision.
 
 For the 14 held-out executions with useful strain reduction, the target is 90% of the
 observed drop from the best zero-transfer assignment to the best seven-method endpoint.
@@ -86,8 +105,9 @@ tests. Keep outputs from a fresh panel in a separate directory.
 
 ### Rebuild a complete paired panel
 
-`python run.py matrix` prints one JSON argument vector per reproducible numerical job.
-It performs no solves. The following example creates a held-out run list and executes
+`python run.py matrix` prints the original 8,477 argument vectors for fresh runs
+on the 50 supplied calendars. The 17-source replication uses offline replay through
+`verify.py`. The following example creates a held-out run list and executes
 it sequentially in a **new directory**. Each vector can also be executed independently
 on a separate core. A complete panel is expensive. Begin with the single-run example above.
 
@@ -186,6 +206,11 @@ have 12 and 16 cases, followed by 12 extension and 10 stress cases for scaling.
 `benchmarks/protocol.json` supplies the geometry, power inputs, grids, response maps,
 constitutive fits, reference fronts, cut inputs, proof partitions and thermal plans.
 `benchmarks/sources.json` identifies the upstream file and revision of each calendar.
+
+For the 17-source replication, `evaluation/observations.json.xz` includes a separate
+`sites` section with public titles and references, window summaries, time units,
+projected ticks, paired observations and layer certificates. Original event logs
+remain with the source archives.
 
 * [WfCommons WfInstances](https://github.com/wfcommons/WfInstances) provides the workflow
   execution data. See the per-file links to the GNU LGPL v3 source and license.

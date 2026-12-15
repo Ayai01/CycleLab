@@ -67,18 +67,30 @@ def compare(e):
     artifacts = {language: a.floats(e, language == "zh") for language in ("en", "zh")}
     expected = load("evaluation/targets.json")
     for language, blocks in artifacts.items():
+        a.check(len(blocks) == 21 and blocks.keys() == expected["plates"][language].keys(),
+                "Incomplete figure or table inventory: " + language)
         for key, tex in blocks.items():
             a.check(a.digest(tex.encode()) == expected["plates"][language][key],
                     "Different " + language + " plate: " + key)
     a.check(a.digest(a.encode(out)) == expected["values"], "Different numerical results")
     profiles = a.decision_profiles(e)
     a.check(a.digest(profiles) == expected["profiles"], "Different decision profiles")
-    return out, artifacts, profiles
+    sites = a._audit_sites(e)
+    a.check(len(sites["cases"]) == 17 and len(sites["tests"]) == 36 and len(sites["primary"]) == 2,
+            "Incomplete cross-source replication")
+    a.check(sites["summary"]["n"] == 170 and sites["summary"]["states"] == 4,
+            "Missing pairs or unresolved minimum-count outcomes")
+    a.check({tuple(sorted(row["at_upper"].items())) for row in sites["completions"]} ==
+            {(("Pegasus", p), ("Wien2k", w)) for p in (0, 1) for w in (0, 1)},
+            "Incomplete joint minimum-count states")
+    a.check(a.digest(a.encode(sites)) == expected["sites"], "Different source-level results")
+    return out, artifacts, profiles, sites
 
 
-def export(folder, evidence, values, blocks, profiles):
+def export(folder, evidence, families, values, blocks, profiles, sites):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "numbers.json").write_bytes(a.encode(values) + b"\n")
+    (folder / "sites.json").write_bytes(a.encode(sites) + b"\n")
     (folder / "decision-profiles.pdf").write_bytes(profiles)
     for language, tables in blocks.items():
         out = folder / language
@@ -89,11 +101,11 @@ def export(folder, evidence, values, blocks, profiles):
         writer = csv.writer(file)
         writer.writerow(["family", "control", "measure", "budget", "mean_effect",
                          "p_holm", "cases", "positive", "tied", "negative"])
-        for family, tests in evidence["families"].items():
+        for family, tests in families.items():
             for row in tests:
-                data = list(row["case_effects"].values())
                 writer.writerow([family, row["baseline"], row["metric"], row.get("nfe", ""),
-                                 row["mean"], row["holm_p"], len(data), row["wins"], row["ties"], row["losses"]])
+                                 row["mean"], row["holm_p"], len(row["case_effects"]),
+                                 row["wins"], row["ties"], row["losses"]])
         for panel, tests in evidence["checks"]["temperature"]["tests"].items():
             for row in tests:
                 writer.writerow(["peak-" + panel, row["baseline"], "peak_minus_strain_ue", row["budget"],
@@ -116,16 +128,33 @@ def main():
     args = parser.parse_args()
     verify_files()
     e = a.audit(load("evaluation/observations.json.xz"))
-    values, plates, profiles = compare(e)
+    values, plates, profiles, sites = compare(e)
+    families = e["families"] | {"sites-frontier": sites["tests"], "sites-decision": sites["primary"]}
+    groups = [*families.values(), *e["checks"]["temperature"]["tests"].values()]
+    a.check(len(groups) == 30 and sum(map(len, groups)) == 270, "Incomplete test inventory")
     if args.out:
-        export(args.out, e, values, plates, profiles)
-    families = [*e["families"].values(), *e["checks"]["temperature"]["tests"].values()]
-    print(f"Verified {sum(map(len, families))} tests in {len(families)} families, "
+        export(args.out, e, families, values, plates, profiles, sites)
+    print(f"Verified {sum(map(len, groups))} tests in {len(groups)} families, "
           f"{len(values)} numerical fields and {len(plates['en'])} plates per language.")
-    for key, label in (("two-budget", "Development"), ("execution", "Held-out")):
-        tests = e["families"][key]
+    for key, label in (("two-budget", "Development"), ("execution", "Held-out"), ("sites-frontier", "Cross-source")):
+        tests = families[key]
         wins = sum(row["superior"] for row in tests)
         print(f"{label} frontier: {wins}/{len(tests)} tests, max adjusted p = {max(r['holm_p'] for r in tests):.9g}")
+    summary = sites["summary"]
+    def interval(pair):
+        lo, hi = pair
+        return str(lo) if lo == hi else f"{lo}-{hi}"
+    print(f"Cross-source 4K, CyclePareto vs epsilon-HiGHS in {summary['n']} pairs "
+          f"over {len(sites['cases'])} sources")
+    print("  Target hits {} vs {}. Minimum-count hits {} vs {}."
+          .format(*summary["reach"], *map(interval, summary["minimum"])))
+    for test in sites["primary"]:
+        print(f"  {test['metric']} worst-case two-sided Holm p = {test['holm_p']:.9g}")
+    print(f"  {summary['states']} joint states for the true minimum count")
+    for state in sites["completions"]:
+        limits = [f"{name} {'=' if at else '<'} {sites['cases'][name]['interval'][1]}"
+                  for name, at in state["at_upper"].items()]
+        print("    " + ", ".join(limits) + f"  |  {state['difference']:+d} minimum-count hits")
     print("Held-out 4K: {externalhits} target hits, {prefixours} minimum-count hits in {cftest} trials."
           .format_map(values))
     print("With a new load: {hotredo} reselected vs {hottarget} nominal-minimum hits on {externalactive} inputs."

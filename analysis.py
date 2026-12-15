@@ -37,6 +37,7 @@ def ring_count(candidate):
     bits = candidate.split(":")[1]
     return sum(a!=b for a,b in zip(bits,bits[1:]+bits[:1]))
 import re
+SITES_LOCK = "52ed83d6a89eb1619ae489b12da4e09e1048303730a1899fe6d03437a7735681"
 EXTERNAL = ("epsilon-highs", "anytime-pareto-local-search", "nsga-ii",
             "sms-emoa", "moea-d", "como-catcmawm")
 METHODS = ("full", *EXTERNAL)
@@ -323,6 +324,199 @@ def _archive_gap(study):
     total=sum(v["last"] for v in rows.values())
     return dict(ownHindsight=own,selectionGap=total-own,storageGap=own-pool,overallGap=total-pool,
                 ownHit=sum(v["last"]==v["first_own"] for v in rows.values()))
+
+
+def _site_test(arm,metric,nfe,values,paired=False):
+    """One test unit per source. Decision contrasts are integer counts out of ten."""
+    factors=[x for x in values.values() if x]
+    sums=[0]
+    for x in factors:
+        sums+=[s+2*x for s in sums]
+    if paired:
+        observed=sum(factors)
+        p=sum(abs(observed-s)>=abs(observed) for s in sums)/len(sums)
+        values={k:v/10 for k,v in values.items()}
+    else:
+        p=sum(s<=1e-12 for s in sums)/len(sums)
+    wins=sum(q>1e-12 for q in values.values())
+    losses=sum(q< -1e-12 for q in values.values())
+    return dict(baseline=arm,metric=metric,nfe=nfe,p=p,mean=mean(values.values()),
+                case_effects=values,wins=wins,losses=losses,ties=len(values)-wins-losses)
+
+
+def _site_adjust(tests):
+    last=0.
+    for i,row in enumerate(sorted(tests,key=lambda t:t["p"])):
+        last=min(1.,max(last,row["p"]*(len(tests)-i)))
+        row.update(holm_p=last,superior=row["mean"]>0 and last<.05)
+    return tests
+
+
+def _site_width(front,bounds,scale,best):
+    # Intersect each step with the price for every smaller count. Pointwise
+    # half-ring exclusions at the 90% target never enter this calculation.
+    incumbent=scale
+    cert=0.
+    for h in range(1,len(bounds)):
+        nxt=max(best,min(y for k,y in front if k<=h*2))
+        cert+=max(0.,min(incumbent,min(bounds[:h])-1e-6)-nxt)
+        incumbent=nxt
+    span=scale-best
+    return [cert/span,max(0.,scale-incumbent-cert)/span,(incumbent-best)/span]
+
+
+def _site_case(x):
+    pairs=list(zip(x["compute"],x["idle"],strict=True))
+    dense=[d>4+gap for d,gap in pairs]
+    check(len(pairs)==48 and sum(x["compute"])==320 and sum(x["idle"])==128
+          and min(x["compute"])>=2 and min(x["idle"])>=0 and x["idle"][-1]==0
+          and digest(encode(min(pairs[i:]+pairs[:i] for i in range(48))))==x["cycle_sha256"],
+          "Calendar timing mismatch")
+    a=x["arms"]
+    scale=x["scale"]
+    bounds=x["bounds"]
+    check(set(a)==set(METHODS) and all(len(r)==10 for r in a.values())
+          and [q[0] for q in x["inputs"]]==list(SEEDS) and len(bounds)==13
+          and abs(bounds[0]-scale)<1e-6 and len(x["four"])==2,"Missing source, seed or bound")
+    end={}
+    for panel in a.values():
+        for cost,lo,hi in panel:
+            check(cost>0 and 0<lo[0]<=hi[0],"Search clock")
+            for k,y in hi[2]:
+                end[k]=min(end.get(k,math.inf),y)
+    ref=[]
+    for k,y in sorted(end.items()):
+        if not ref or y<ref[-1][1]:
+            ref.append([k,y])
+    target=scale-.9*(scale-ref[-1][1])
+    threshold=target+1e-6
+    first=[{},{}]
+    scores=[{},{}]
+    for j in (0,1):
+        for arm in METHODS:
+            hits=[]
+            stats=[]
+            for run in a[arm]:
+                _,auc,front=run[j+1]
+                last,area,prev=1.1,0.,-1
+                for k,y in front:
+                    check(prev<k<=24 and k%2==0 and 0<y<=scale*last+1e-9 and
+                          bounds[k//2]<=y+1.1e-6,"Impossible layer or order")
+                    area+=(last-y/scale)*(1.1-k/24)
+                    last,prev=y/scale,k
+                distance=mean(min(math.hypot(max(0,(y-z)/scale),max(0,(k-h)/24))
+                                  for k,y in front) for h,z in ref)
+                stats.append([area,auc,distance])
+                hits.append(min((k for k,y in front if y<=threshold),default=None))
+            first[j][arm]=hits
+            scores[j][arm]=[mean(col) for col in zip(*stats,strict=True)]
+    observed=min(k for at in first for rows in at.values() for k in rows if k is not None)
+    feasible=[*bounds[:2],min(layout[4] for layout in x["four"])]
+    upper=min([observed,*(2*i for i,y in enumerate(feasible) if y<=threshold)])
+    excluded=defaultdict(set)
+    for k,layout,labels,number,removed,full,_ in x["partitions"]:
+        labels0={(layout,i) for i in labels}
+        check(k in (6,8,10) and k<upper and layout in ("interior","edge")
+              and (labels in ([0],[1]) if k==10 else labels==[0,1])
+              and 0<=full<=number==removed==math.comb(48,k)*len(labels)
+              and not excluded[k].intersection(labels0),"Missing or repeated exclusion")
+        excluded[k].update(labels0)
+    low=min(k for k in range(0,upper+1,2) if bounds[k//2]<=threshold and len(excluded[k])<4)
+    check(bounds[upper//2]<=threshold and not excluded[upper],"Inconsistent budget endpoints")
+    other=scale-.9*(scale-min(y for arm in METHODS[2:] for run in a[arm] for _,y in run[2][2]))
+    independent=[sum(min(y for _,y in run[1][2])<=other+1e-6 for run in a[arm]) for arm in METHODS[:2]]
+    widths={}
+    if scale-ref[-1][1]>1e-6:
+        for arm in METHODS[:2]:
+            samples=[_site_width(run[1][2],bounds,scale,ref[-1][1]) for run in a[arm]]
+            widths[arm]=[mean(c) for c in zip(*samples,strict=True)]
+    return dict(domain=x["domain"],widths=widths,other_five=independent,dense_runs=sum(flag and not dense[i-1] for i,flag in enumerate(dense)),
+                scale=scale,target=target,interval=[low,upper],reference=ref,first=first,scores=scores)
+
+
+def _site_totals(cases,arm,j=0):
+    reach=at_lower=at_upper=0
+    for row in cases.values():
+        lo,hi=row["interval"]
+        hit=row["first"][j][arm]
+        reach+=sum(k is not None for k in hit)
+        at_lower+=hit.count(hi) if lo==hi else 0
+        at_upper+=hit.count(hi)
+    return [reach,[at_lower,at_upper]]
+
+
+def _site_decisions(cases):
+    # An open U contributes hits at U if U is minimal, otherwise all methods
+    # have zero hits. One shared state per source, even for deletion checks.
+    opened=sorted(s for s,r in cases.items() if r["interval"][0]<r["interval"][1])
+    check(len(opened)<=2,"Unexpected open certificates")
+    reach,minimum={},{}
+    for s,r in cases.items():
+        x,y=(r["first"][0][a] for a in METHODS[:2])
+        reach[s]=y.count(None)-x.count(None)
+        k=r["interval"][1]
+        minimum[s]=x.count(k)-y.count(k)
+    results=[]
+    for flags in product((0,1),repeat=len(opened)):
+        mask=dict(zip(opened,flags,strict=True))
+        counts={s:n*mask.get(s,1) for s,n in minimum.items()}
+        tests=_site_adjust([_site_test(METHODS[1],"reach",4000,reach,True),
+                            _site_test(METHODS[1],"minimum",4000,counts,True)])
+        results.append(dict(at_upper=mask,tests=tests,difference=sum(counts.values())))
+    differences=[t["difference"] for t in results]
+    worst={m:max(t["tests"][i]["holm_p"] for t in results) for i,m in enumerate(("reach","minimum"))}
+    return results,dict(sources=len(cases),reach_difference=sum(reach.values()),
+                        minimum_difference_bounds=[min(differences),max(differences)],holm_upper=worst)
+
+
+def _audit_sites(e):
+    return _site_statistics(encode(e["sites"]))
+
+
+@lru_cache(maxsize=2)
+def _site_statistics(payload):
+    packet=json.loads(payload)
+    sources=packet["sources"]
+    check(digest(payload)==SITES_LOCK and len(sources)==17 and
+          len({x["cycle_sha256"] for x in sources.values()})==17 and
+          len({x["source_sha256"] for x in sources.values()})==17,"Cross-source inputs or observations changed")
+    cases={s:_site_case(row) for s,row in sources.items()}
+    domains=Counter(r["domain"] for r in cases.values())
+    check(domains==dict(hpc=9,grid=4,cloud=2,workflow=2),"Source grouping")
+    tests=[]
+    for j,budget in enumerate((4000,16000)):
+        for op in EXTERNAL:
+            for i,metric in enumerate(METRICS):
+                effects={s:(-1 if i==2 else 1)*(q["scores"][j]["full"][i]-q["scores"][j][op][i])
+                         for s,q in cases.items()}
+                tests.append(_site_test(op,metric,budget,effects))
+    _site_adjust(tests)
+    states,limits=_site_decisions(cases)
+    worst=min(states,key=lambda x:x["difference"])["tests"]
+    check(all(t["holm_p"]==limits["holm_upper"][t["metric"]] for t in worst),
+          "Different adverse states for the two decision endpoints")
+    influence=dict(omit_source={s:_site_decisions({c:r for c,r in cases.items() if c!=s})[1] for s in cases},
+                   omit_domain={d:_site_decisions({c:r for c,r in cases.items() if r["domain"]!=d})[1] for d in domains})
+    averages={}
+    for arm in METHODS:
+        runs=[run for x in sources.values() for run in x["arms"][arm]]
+        averages[arm]=dict(metrics=[[mean(r["scores"][j][arm][i] for r in cases.values()) for i in range(3)]
+                                    for j in (0,1)],paid_usec=sum(r[0] for r in runs),
+                           median_cpu_s=[median(r[j][0] for r in runs)/1e9 for j in (1,2)],
+                           hits=[_site_totals(cases,arm,j) for j in (0,1)])
+    plan=[averages[a]["hits"][0] for a in METHODS[:2]]
+    proof_paid=sum(x["proof_usec"]+sum(r[-1] for r in x["partitions"]) for x in sources.values())
+    total=sum(r["paid_usec"] for r in averages.values())+proof_paid
+    spans={a:[mean(r["widths"][a][i] for r in cases.values() if r["widths"]) for i in range(3)]
+           for a in METHODS[:2]}
+    even=[mean(mean(row["case_effects"][s] for s,r in cases.items() if r["domain"]==d)
+               for d in domains) for row in worst]
+    other=[sum(t["other_five"][i] for t in cases.values()) for i in (0,1)]
+    summary=dict(n=len(cases)*len(SEEDS),states=len(states),reach=[h[0] for h in plan],
+                 widths=spans,domain_balanced=even,other_five=other,
+                 minimum=[h[1] for h in plan],**limits)
+    return dict(cases=cases,tests=tests,primary=worst,completions=states,summary=summary,
+                influence=influence,averages=averages,domains=dict(domains),total_usec=total,proof_usec=proof_paid)
 COUPON_RESULT = "bac05fe3a5a10651fb13fe08332573b93603f2863673a656ef524a8d85c261f2"
 
 
@@ -469,7 +663,6 @@ def package_plot(data,zh):
 
 def intro_plot(data,zh,volume,alternative):
     p=Plot(zh,"8.25",9.5)
-    p.lines[0]=r"\begin{figure}[!b]\centering"
     e=data["matched"]["pairs"][LEAD]
     t=e["grids"]["time-fine"]
     tx=p.word
@@ -527,8 +720,8 @@ def intro_plot(data,zh,volume,alternative):
         p.text(6.37,v,ratio,color=col)
     check([t[k].index(max(t[k]))+1 for k in ("control_ue","policy_ue")]==[7,3],"Figure 1 extrema")
     return p.finish("lead",tx(
-        r"Intrepid 2010, high swing. At equal energy the warmer $x_S$ lowers strain but raises work. Rings mark the critical joints (SW, NW, SE, NE on each die). All three use the same time-fine solid and Norton--Kelvin flow at 90 kJ/mol.",
-        r"高摆幅 Intrepid 2010。等能耗下，峰温较高的 $x_S$ 降低应变却增加耗散。圈出控制角点，各芯粒按西南、西北、东南、东北编号。三者均用时间加密实体模型和 90 kJ/mol 的 Norton--Kelvin 本构。"))
+        r"Intrepid 2010 at high swing. The middle panel compares the equal-energy pair $x_T$ and $x_S$. Rings mark the critical corners (SW, NW, SE, NE per die). All three schedules use the time-refined solid model and Norton--Kelvin flow at 90 kJ/mol.",
+        r"高摆幅 Intrepid 2010。中图比较等能耗的 $x_T$ 与 $x_S$。圆圈标出控制角点，每颗芯粒依次为西南、西北、东南、东北。三条排程均用时间加密的实体模型及 90 kJ/mol 的 Norton--Kelvin 本构。"))
 
 
 def signal_plot(data,zh):
@@ -838,12 +1031,12 @@ def work_figure(e,zh):
         r"以 AABB 为参照时焊料本构对选择的影响。（a）16 组各抽取 50 条，与材料积分给出的前五名比较。（b）固定原提名，每个指数均按三种速率积分纯 Norton 模型。比值越小越好，沿用原排程时记一。"))
 
 
-def table(label,caption,columns,rows,note="",*,wide=False,tabsep=3.3,font=8.2):
+def table(label,caption,columns,rows,note="",*,wide=False,tabsep=3.3):
     env = "table*" if wide else "table"
     body = [r if isinstance(r,str) else " & ".join(r)+r" \\" for r in rows]
     return "\n".join([r"\begin{"+env+r"}[!t]\centering",r"\caption{"+caption+r"}\label{tab:"+label+"}",
-        fr"\fontsize{{{font}}}{{{font+1.6:.1f}}}\selectfont\setlength{{\tabcolsep}}{{{tabsep}pt}}",
-        r"\renewcommand{\arraystretch}{1.10}\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}"+columns+r"@{}}",
+        fr"\footnotesize\setlength{{\tabcolsep}}{{{tabsep}pt}}",
+        r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}"+columns+r"@{}}",
         r"\toprule",*body,r"\bottomrule\end{tabular*}",
         r"\par\smallskip\begin{minipage}{.997\linewidth}\raggedright\footnotesize "+note+r"\end{minipage}" if note else "",
         r"\end{"+env+"}"])
@@ -921,21 +1114,21 @@ def nfe_table(e,zh,*,external=False):
         rows.append(row)
         if k=="full":
             rows.append(r"\midrule")
-    common=tx(r"Bold marks the best mean quality. $D^+$ is IGD$^+$ in $10^{-3}$. W/T/L counts CyclePareto wins, ties and losses in terminal HV after averaging paired seeds within each workload. CPU is median search time (s). ",
-              r"粗体标出最优平均质量，$D^+$ 为以 $10^{-3}$ 为单位的 IGD$^+$。胜/平/负按各执行内配对种子平均后的终点 HV 比较，方向为 CyclePareto 相对该行。CPU 为搜索时间中位数（秒）。")
+    common=tx(r"Bold marks best mean quality. $D^+=10^3$ IGD$^+$. W/T/L compares CyclePareto's terminal HV with each row by calendar. CPU is median search time (s). ",
+              r"粗体为最优均值。$D^+=10^3$ IGD$^+$。胜/平/负按时序比较本法与各行的终点 HV。CPU 为搜索中位秒。")
     if external:
         cap=tx("Frontier quality and target attainment on 16 held-out executions","16 条留出轨迹的前沿质量与目标达成情况")
         p=max(t["holm_p"] for t in family)
-        notes=tx(r"Paid totals 160 runs in core-seconds. 4K is a checkpoint. Hit/Min counts runs reaching the 90\% target / reaching it at the proven minimum, each out of 140 on 14 nonflat executions. "+fr"Separate 36-test family, maximum adjusted $p={p:.5f}$.",
-                 r"实付合计 160 次运行的核秒，4K 为中间截点。达标/最低分别统计取得九成降幅和以已证最低次数取得九成降幅的试验数，分母均为 14 条有改善空间的轨迹各十次，共 140 次。"+fr"独立的 36 项检验最大校正 $p={p:.5f}$。")
+        notes=tx(r"Paid covers 160 runs in core-seconds including the 4K checkpoint. Hit/Min counts 90\% hits / minimum hits in 140 runs on 14 nonflat inputs. "+fr"Separate 36-test family, maximum adjusted $p={p:.5f}$.",
+                 r"实付为 160 条整轨核秒，含 4K 截点。达标/最低为 14 条有降幅时序、共 140 次运行中的九成达标数与最低档命中数。"+fr"独立的 36 项检验最大校正 $p={p:.5f}$。")
     else:
         cap=tx("Strain--transfer frontier quality on the 12 development workloads","12 条开发负载上的应变与换芯前沿质量")
         p=max(t["holm_p"] for t in family)
-        notes=tx(r"20 seeds per workload. 4K replays the 16K policy to 4,000 evaluations. Search / paid totals 240 runs in core-seconds, excluding / including kernel setup, verification and overhead. All 36 equal-budget tests favor CyclePareto "+fr"(Holm $p\le {math.ceil(p*1e5)/1e5:.5f}$), with no adverse workload mean.",
-                 r"每条负载 20 个种子。4K 以 16K 策略回放前 4,000 次评价。各档搜索与实付列分别合计 240 次的搜索核秒与整单核秒，后者含建核、复核和进程开销。"+fr"同预算 36 项检验均有利于 CyclePareto（Holm $p\le {math.ceil(p*1e5)/1e5:.5f}$），逐案均值无负项。")
+        notes=tx(r"20 seeds each. 4K replays the 16K prefix. Search and paid totals cover 240 runs in core-seconds. Paid includes setup and checks. All 36 tests favor CyclePareto "+fr"(Holm $p\le {math.ceil(p*1e5)/1e5:.5f}$), with no adverse workload mean.",
+                 r"每案 20 种子，4K 回放 16K 前缀。搜索和实付均为 240 轨总核秒，后者含建核和复核。"+fr"同预算 36 项检验均有利于 CyclePareto（Holm $p\le {math.ceil(p*1e5)/1e5:.5f}$），逐案均值无负项。")
     return table("held" if external else "nfe",cap,
           r"lrrrrrr@{\hspace{11pt}}rrrrrr"+(r"@{\hspace{8pt}}r" if external else ""),
-          rows,common+notes,wide=True,tabsep=1.4,font=8.2)
+          rows,common+notes,wide=True,tabsep=1.4)
 
 
 def ablation_table(e,zh):
@@ -957,8 +1150,8 @@ def ablation_table(e,zh):
                           "("+(f"{p:.4f}".lstrip("0") if p<1 else "1")+")" for i,p in enumerate(probs)]])
     return table("ablation",tx("Effect of restoring one component at 16K","16K 下单项恢复带来的收益"),
         "lrrr",rows,tx(
-        r"Full search versus each removal, 12 workloads and ten seeds. Positive favors inclusion. Quality gains use $10^{-3}$. Parentheses give Holm $p$ across 15 tests. Bold denotes $p<.05$. Dashes identify identical quality on the same ordered candidates.",
-        r"每次关闭一项，12 条负载，每条十个种子。正值表示保留有利。质量增益单位为 $10^{-3}$。括号内为 15 项 Holm 校正 $p$，粗体表示 $p<.05$。破折号表示候选同序且质量相同。"),tabsep=2.3)
+        r"120 paired runs per removal. Positive favors inclusion. Quality units are $10^{-3}$. Bold marks Holm $p<.05$ over 15 tests. Dashes indicate identical order and quality.",
+        r"每项 120 对。正值表示保留有利，质量以 $10^{-3}$ 计。粗体为 15 项 Holm 校正 $p<.05$，破折号表示同序同质。"),tabsep=2.3)
 
 
 def clock_table(e,zh):
@@ -985,8 +1178,8 @@ def clock_table(e,zh):
                      *[signed(f"{m[k+'_'+t]*1e3:.3f}") for k in ("hv","igd_plus")]])
     return table("cpu",tx("Search and scoring at equal CPU time","相同 CPU 时间下搜索与计分的独立贡献"),
                  "lrrrr",rows,tx(
-        r"Development panel, 120 pairs. Timed descent uses 64 or 32 evaluations per layer in place of 256 or 128, with one return to productive layers. Quality gains use $10^{-3}$, positive for higher AUC or HV and lower IGD$^+$. AUC averages HV over CPU time. Bold denotes Holm significance. Panel (a) tests 12 contrasts per deadline. Panel (b) tests AUC and NFE separately across deadlines. Endpoint HV and IGD$^+$ in (b) are descriptive.",
-        r"开发组每项 120 对。等时首遍将每层 256 或 128 次改为 64 或 32 次，对有效层回访一次。质量增益单位为 $10^{-3}$，AUC 或 HV 上升、IGD$^+$ 下降均记正。AUC 按 CPU 时间平均。粗体为 Holm 校正后显著项。（a）每个时限 12 项。（b）AUC 与实评数各自跨两个时限校正，终点 HV 与 IGD$^+$ 列为描述统计。"),tabsep=1.8)
+        r"120 pairs. Timed descent uses 64/32 evaluations per layer instead of 256/128 and revisits productive layers once. Positive quality gains ($10^{-3}$) favor CyclePareto. Bold marks Holm $p<.05$ for (a) 12 contrasts per cutoff and (b) two cutoffs per metric (time-averaged HV or NFE). Endpoints in (b) are descriptive.",
+        r"120 对。每层首遍由 256/128 评改为 64/32 评，回访有效层一次。正向质量增益以 $10^{-3}$ 计。粗体为 Holm 校正 $p<.05$。（a）每档 12 项。（b）时间平均 HV 和 NFE 分别跨两档校正，终点仅描述。"),tabsep=1.8)
 
 
 def scale_table(e,zh):
@@ -1013,7 +1206,7 @@ def scale_table(e,zh):
         rows.append(row)
     return table("scale",tx("CycleOpt on 96 to 192 windows","96 至 192 个服务窗下的 CycleOpt"),
          "lrrrrrr",rows,tx(r"Control minus CycleOpt strain ($\ue$) and added evaluations per CPU second ($\Delta f$). The 12 extension and ten stress executions use ten seeds each. Bold denotes Holm $p<.05$ in the four external, two branch or nine ablation tests per suite.",
-         r"应变降幅为对照减 CycleOpt（$\ue$），$\Delta f$ 为每 CPU 秒新增实评。扩展组 12 条，压力组十条，各十种子。各组的四项外部、两项分支与九项消融分别作 Holm 校正，粗体表示 $p<.05$。"),tabsep=1.3,font=7.8)
+         r"应变降幅为对照减 CycleOpt（$\ue$），$\Delta f$ 为每 CPU 秒新增实评。扩展组 12 条，压力组十条，各十种子。各组的四项外部、两项分支与九项消融分别作 Holm 校正，粗体表示 $p<.05$。"),tabsep=1.3)
 
 
 def solid_table(e,zh):
@@ -1031,8 +1224,8 @@ def solid_table(e,zh):
         rows.append(out)
     return table("solid",tx("Same-schedule checks across six reduced grids and three solid meshes at high swing",
                               "高摆幅下同排程的六个降阶网格与三个实体网格核验"),"lrrrrrrrrrr",rows,tx(
-        r"$G$ and $G_{\rm s}$ are the smallest strain reductions ($\ue$) on the reduced and solid grids. Headrooms are in mK. $A$ is the raw margin to the specified cap, $A_*$ subtracts both mesh changes, and $B_*$ additionally substitutes the solid control temperature. Each schedule keeps its placement across models. Only VarLociraptor at +0.5 K also moves die B from the interior to the edge.",
-        r"$G$ 与 $G_{\rm s}$ 分别为降阶和实体网格的最小应变降幅（$\ue$）。热余量单位为 mK。$A$ 为规格上限的原始余量，$A_*$ 扣除两次网格变化，$B_*$ 进一步将参照温度换为实体控制温度。每条排程跨模型保持各自布局。仅 VarLociraptor 在 +0.5 K 下同时将芯粒 B 从内侧移至边缘。"),wide=True,tabsep=3.1,font=8.6)
+        r"Minimum strain gains $G,G_{\rm s}$ in $\ue$, margins in mK. $A_*$ deducts mesh shifts from the raw margin $A$. $B_*$ uses the solid control temperature. Only VarLociraptor at 0.5 K moves B to the edge. Layouts are fixed across models.",
+        r"$G,G_{\rm s}$ 为两模型的最小应变降幅（$\ue$），热余量以 mK 计。$A_*$ 从 $A$ 扣除网格变化，$B_*$ 改用实体参照。跨模型保留各自布局，仅 VarLociraptor 在 0.5 K 将 B 移至边缘。"),wide=True,tabsep=3.1)
 
 
 def joint_table(e,zh):
@@ -1055,8 +1248,8 @@ def joint_table(e,zh):
         rows.append(row)
     return table("joint",tx("Interior placement with joint strain, temperature and work screening",
         "内侧布局下同时考虑应变、温度与耗散的选型结果"),"lrrrrrrrrrr",rows,tx(
-        r"The expanded interior pool yields eight schedules at twelve limits, with the original controls. The columns give extra transfers, extra pulse energy (mJ), smallest solid strain reduction ($\ue$), margin to the solid control (mK) and the largest upper endpoint across seven work ratios. Intrepid 2010, Mira 2014, Sarek and Snakemake use the same assignment at both limits, adding 500 mK to the margin.",
-        r"联合选型沿用应变组参照，在扩大后的内侧候选集中选得八条排程，覆盖十二格。依次列换芯增量、额外脉冲能量（mJ）、最小实体应变降幅（$\ue$）、实体参照下热余量（mK）及七条件耗散比的最大上端。Intrepid 2010、Mira 2014、Sarek、Snakemake 两档复用同一排程，余量相差 500 mK。"),wide=True,tabsep=3.0,font=8.4)
+        r"Eight interior schedules, original controls. Columns give extra transfers and energy (mJ), least solid strain gain ($\ue$), control-relative margin (mK) and worst upper work ratio. Intrepid 2010, Mira 2014, Sarek and Snakemake reuse one choice across limits.",
+        r"沿用原参照，选取八条内侧排程。依次为换芯与能量增量（mJ）、最小实体应变降幅（$\ue$）、参照相对热余量（mK）、最坏耗散比上端。Intrepid 2010、Mira 2014、Sarek 与 Snakemake 各复用同一排程。"),wide=True,tabsep=3.0)
 
 
 def rule_table(e,zh):
@@ -1074,8 +1267,8 @@ def rule_table(e,zh):
             f"{rank['summary']['power'][rule]['decision']:.4f}",signed(f"{rank['rank']['power'][rule]['rho']:.3f}")]
         rows.append(row)
     return table("rules",tx("Schedule changes from the 24-transfer AABB reference","以换芯 24 次的 AABB 排程为参照时的选型结果"),"lrrrrrr",rows,tx(
-        r"All rules share one pool per execution. Use and $\bar\rho_{\rm L}$ give replacements and mean decision ratio for seven linear conditions. $\bar\rho_\nu$ uses three power-law conditions. Retaining AABB scores one. $r_K$ and $r_{3.53}$ are mean Spearman correlations for Kelvin only and for exponent 3.53 on 50 draws per execution. The $Q=50,90$ checks cover the two endpoint exponents only.",
-        r"每条执行共用同一候选池。接收数与 $\bar\rho_{\rm L}$ 对应七个线性条件，$\bar\rho_\nu$ 对应三个幂律条件。保留参照时记 1。$r_K$ 和 $r_{3.53}$ 分别为四个 Kelvin 条件与指数 3.53 下的平均秩相关，每条轨迹另抽 50 条排程。单速率 $Q=50,90$ 两行仅核对两个端点指数。"),tabsep=1.1,font=8.1)
+        r"One pool per execution. Use and $\bar\rho_{\rm L}$ cover seven linear conditions, $\bar\rho_\nu$ three Norton rates. Retaining AABB gives one. Spearman $r_K,r_{3.53}$ use 50 independent draws for four Kelvin conditions and exponent 3.53. Single-rate checks use the two endpoint exponents.",
+        r"每条执行共用一池。接收数与 $\bar\rho_{\rm L}$ 对应七个线性条件，$\bar\rho_\nu$ 对应三种 Norton 速率。保留 AABB 记 1。每案另抽 50 条，按四个 Kelvin 条件与指数 3.53 计算 $r_K,r_{3.53}$。单速率只核对两端指数。"),tabsep=1.1)
 
 
 def temperature_table(e,zh):
@@ -1093,10 +1286,10 @@ def temperature_table(e,zh):
                       f"{pls['mean_ue']:.2f}",f"{cp['mean_ue']:.2f}",
                       f"{cp['heat']:+.2f}" if cp["heat"] is not None else "---",
                       f"{r['hits']}/{pls['hits']}/{cp['hits']}"])
-    note=tx(r"T and P use the same local search to minimize peak temperature and strain, respectively. C is CyclePareto. Mean strain at each method's own endpoint ($\ue$) and peak difference C minus T (K) use all workloads. The 4K development log retained strain only. Hit counts use the 220 and 140 trials with a positive target reduction.",
-            r"T、P 用同一局部搜索分别最小化峰温和应变，C 为 CyclePareto。各法独立提名后统计全组平均应变（$\ue$）和 C 减 T 的峰温差（K）。开发组原 4K 仅留应变值。达标仅计有降幅的 220 和 140 次试验。")
+    note=tx(r"T and P optimize temperature and strain by PLS. C is CyclePareto. Endpoint means ($\ue$) and peak gaps C minus T (K) include flat inputs. The development 4K records retain strain only. Hits use 220 and 140 nonflat trials.",
+            r"T、P 为峰温和应变 PLS，C 为 CyclePareto。终点应变（$\ue$）与峰温差 C 减 T（K）均含平坦时序，开发组 4K 只留应变。达标数按有降幅的 220 与 140 次运行统计。")
     return table("peak",tx("Cost of choosing by peak temperature at the same transfer cap",
-                "相同换芯上限下按峰温选型的代价"),"lrrrrrr",rows,note,tabsep=1.2,font=8.1)
+                "相同换芯上限下按峰温选型的代价"),"lrrrrrr",rows,note,tabsep=1.2)
 
 
 def residual_table(e,zh):
@@ -1110,7 +1303,7 @@ def residual_table(e,zh):
     return table("split",tx("Minimum counts resolved by excluding cheaper visits",
                     "分半排除低档后判清的最低换芯数"),"lrrrrrr",rows,tx(
         r"$U_{k^\star}$ is feasible. Scored counts additional waveforms after pruning. $\Delta=J-(J_{\rm lim}+10^{-6})$ in $\ue$, evaluated on these survivors only.",
-        r"$U_{k^\star}$ 为可行上界。复算列只计筛后追加的波形。$\Delta=J-(J_{\rm lim}+10^{-6})$，单位为 $\ue$，仅在这些候选中取最小值。"),tabsep=1.5,font=8.2)
+        r"$U_{k^\star}$ 为可行上界。复算列只计筛后追加的波形。$\Delta=J-(J_{\rm lim}+10^{-6})$，单位为 $\ue$，仅在这些候选中取最小值。"),tabsep=1.5)
 
 
 def displacement_table(e,zh):
@@ -1128,7 +1321,7 @@ def displacement_table(e,zh):
     return table("opening",tx("Origin of the solid--reduced offset on the same schedules",
                      "同一排程下实体与降阶应变偏差的来源"),"lrr",rows,tx(
         r"Mean $\ue$ across 242 designs per load. The first row reports magnitude. The next row changes the driving field while retaining the strip model. The final three average marginal changes over all six substitution orders.",
-        r"每个工况 242 项设计的均值（$\ue$）。首行列出绝对量级。第二行只换驱动温场，保留条带。其余三项为全部六种替换顺序的平均边际差。"),tabsep=2.5,font=8.4)
+        r"每个工况 242 项设计的均值（$\ue$）。首行列出绝对量级。第二行只换驱动温场，保留条带。其余三项为全部六种替换顺序的平均边际差。"),tabsep=2.5)
 
 
 def choice_table(e,zh):
@@ -1157,7 +1350,108 @@ def choice_table(e,zh):
            *(f"{a[c]['least']} / {a[c]['reached']:.2f}" for c in cases)]]
     return table("choice",tx("Handoff budgets for specified strain limits","给定应变限值时的换芯预算"),
         "lrr",rows,tx(r"Ranges in $\ue$. Both choices start from the first seed. Exclusions use separate proofs. The last row inspects all seven 4K archives after solid replay.",
-        r"应变单位为 $\ue$。两例取首个种子，低档排除另行证明。末行回看七法 4K 存档的全部实体验算结果。"),tabsep=1.2,font=8.2)
+        r"应变单位为 $\ue$。两例取首个种子，低档排除另行证明。末行回看七法 4K 存档的全部实体验算结果。"),tabsep=1.2)
+
+
+def _site_values(e,put):
+    q=_audit_sites(e)
+    r=q["summary"]
+    m=q["averages"]
+    reach,low=r["reach"],r["minimum"]
+    hits,least=q["primary"]
+    check(low[1][0]==low[1][1] and hits["losses"]==0 and len(q["tests"])==36
+          and all(t["superior"] for t in q["tests"]),"Change in source-level comparisons")
+    put("srcN",r["sources"])
+    put("srcTrials",r["n"])
+    put("srcReach",reach[0])
+    put("srcBase",reach[1])
+    put("srcMin",low[0][0])
+    put("srcUp",low[0][1])
+    put("srcAlt",low[1][0])
+    put("srcFull",len(q["tests"]))
+    put("srcMax",max(t["holm_p"] for t in q["tests"]),".6f")
+    put("srcReachP",hits["holm_p"],".7f")
+    put("srcMinP",least["holm_p"],".7f")
+    put("srcWins",hits["wins"])
+    put("srcGain",r["reach_difference"])
+    put("srcStates",r["states"])
+    put("srcClosed",sum(t["interval"][0]==t["interval"][1] for t in q["cases"].values()))
+    for domain,n in q["domains"].items():
+        put("src"+domain,n)
+    single=q["influence"]["omit_source"].values()
+    for k in ("reach","minimum"):
+        put("del"+k,max(t["holm_upper"][k] for t in single),".6f")
+    for k,tag in zip(METHODS[:2],("Ours","High"),strict=True):
+        put("srcFee"+tag,m[k]["paid_usec"]/1e6,",.2f")
+        put("srcWidth"+tag,100*r["widths"][k][0],".2f")
+    top=max(EXTERNAL,key=lambda k:m[k]["metrics"][1][0])
+    rival=max(EXTERNAL,key=lambda k:m[k]["hits"][0][0])
+    check(top==METHODS[1] and rival=="nsga-ii" and
+          m["full"]["metrics"][0][0]>m[top]["metrics"][1][0],"Cross-source comparator order changed")
+    put("srcOther",m[rival]["hits"][0][0])
+    put("srcHV",m["full"]["metrics"][0][0],".6f")
+    put("srcRef",m[top]["metrics"][1][0],".6f")
+    runs={s:x["overflow"] for s,x in e["sites"]["sources"].items()}
+    put("srcSplit",sum(x["activated"] for x in runs.values()))
+    check(all(x["updates"]==0 for x in runs.values()),"Unexpected overflow gain")
+    extended={c:t for c,t in q["cases"].items() if t["interval"][0]>=6}
+    put("srcMany",len(extended))
+    put("srcManyRun",len(extended)*len(SEEDS))
+    for a,key in zip(METHODS[:2],("srcManyCP","srcManyEH"),strict=True):
+        put(key,_site_totals(extended,a)[0])
+    av=q["cases"]["AuverGrid"]
+    put("auverK",av["interval"][0])
+    check(av["interval"][0]==av["interval"][1],"Open AuverGrid budget")
+    for j,t in enumerate(("Early","End")):
+        put("auver"+t,av["first"][j]["full"].count(av["interval"][0]))
+    paid=e["extra"]["held"]["paid"]
+    put("heldFour",paid["full"]["median_cpu_s"][0],".2f")
+    put("heldFast",min(paid[k]["median_cpu_s"][1] for k in EXTERNAL),".1f")
+    put("heldSlow",max(paid[k]["median_cpu_s"][1] for k in EXTERNAL),".1f")
+    check(paid["full"]["cpu_usec"]<min(paid[k]["cpu_usec"] for k in EXTERNAL),"Billing order")
+    comparisons=e["families"]["execution"]
+    defeats={(x["baseline"],x["metric"],x["nfe"]):x["losses"] for x in comparisons if x["losses"]}
+    check(defeats=={(a,t,n):1 for a,mets,n in ((METHODS[2],("final_hv","igd_plus"),4000),
+          (METHODS[3],("final_hv","igd_plus"),16000),(METHODS[4],("igd_plus",),16000)) for t in mets},
+          "Changed held-out exceptions")
+    put("oneLoss",max(defeats.values()))
+    lo,hi=e["targeted"]["solid"]["pairs"]["strain/"+LEAD]["ratios"]["norton-kelvin-service-Q90"]
+    check(round(lo,3)==round(hi,3),"Joint work ratio rounding changed")
+    put("solidK",.5*(lo+hi),".3f")
+    put("strSat",get_test(e["families"]["pair-stress/solvers"],"cp-sat-lns","strain_at_30_cpu_s_ue")["mean"],".2f")
+
+
+def _site_interval(lo,hi,sep="–"):
+    return str(lo) if lo==hi else f"{lo}{sep}{hi}"
+
+
+def sites_table(e,zh):
+    q=_audit_sites(e)
+    all_cases=q["cases"]
+    def tr(a,b):
+        return b if zh else a
+    def row(label,which):
+        sub={s:r for s,r in all_cases.items() if which(r)}
+        vals=[_site_totals(sub,k) for k in METHODS[:2]]
+        return [label,str(len(sub)),str(len(sub)*len(SEEDS)),
+                *(str(a[0]) for a in vals),*(_site_interval(*a[1],sep="--") for a in vals)]
+    rows=[tr(r"Group & Sources & Runs & \multicolumn{2}{c}{Target hits} & \multicolumn{2}{c}{Minimum hits} \\",
+             r"分组 & 来源 & 轨次 & \multicolumn{2}{c}{达标} & \multicolumn{2}{c}{最低档达标} \\"),
+          r"\cmidrule(lr){4-5}\cmidrule(lr){6-7}",
+          ["","","","CP",r"$\epsilon$H","CP",r"$\epsilon$H"],r"\midrule"]
+    for key,en,cn in (("hpc","HPC","高性能计算"),("grid","Grid","网格"),("cloud","Cloud","云任务"),("workflow","Workflow","工作流")):
+        rows.append(row(tr(en,cn),lambda x:x["domain"]==key))
+    rows.extend([r"\midrule",
+                 row(tr("No transfer","零换芯"),lambda x:x["interval"][1]==0),
+                 row(tr("1--2 visits","访问 1--2 段"),lambda x:0<x["interval"][1]<=4),
+                 row(tr(r"$\ge 3$ visits",r"访问 $\ge 3$ 段"),lambda x:x["interval"][0]>=6),
+                 r"\midrule"])
+    rows.append([r"\textbf{"+s+"}" for s in row(tr("All","合计"),lambda r:True)])
+    return table("sites",tr("Reaching the strain target at 4K across independent sources",
+                           "独立来源上 4K 评价的应变达标情况"),"lrrrrrr",rows,
+        tr(r"CyclePareto (CP) and $\epsilon$-HiGHS ($\epsilon$H), ten seeds per source. The two groupings partition the same runs. Visits to B follow from lower bounds. Ranges include both open minima.",
+           r"每个来源十对种子。CP 和 $\epsilon$H 分别为 CyclePareto 和 $\epsilon$-HiGHS。上、下两组按来源类型和已证的 B 访问段需求划分同一批轨迹。区间包含两项未闭合最低档。"),
+        tabsep=2.3)
 
 
 def floats(e,zh):
@@ -1169,7 +1463,7 @@ def floats(e,zh):
     main = e["fixed"]
     return {"lead":intro_plot(d,zh,e["targeted"]["solid"]["pairs"],inputs["joint"][LEAD]),"physical":package_plot(d,zh),"wave":signal_plot(d,zh),
             "trajectory":progress_figure(e,zh),"caps":cap_figure(e,zh),"tradeoff":transport_figure(e,zh),"decision":work_figure(e,zh),
-            "model":rules_table(inputs,zh),"nfe":nfe_table(e,zh),
+            "model":rules_table(inputs,zh),"nfe":nfe_table(e,zh),"sites":sites_table(e,zh),
             "peak":temperature_table(e,zh),"split":residual_table(e,zh),"opening":displacement_table(e,zh),"choice":choice_table(e,zh),"held":nfe_table(e,zh,external=True),"ablation":ablation_table(e,zh),
             "cpu":clock_table(e,zh),"scale":scale_table(e,zh),"solid":solid_table(e,zh),"rules":rule_table(e,zh),"joint":joint_table(e,zh)}
 
@@ -1933,6 +2227,7 @@ def _mechanism_values(e,put):
     put("tryLeast",sum(u["minimum"] for u in r))
     put("trySame",sum(u["first"]==u["minimum"] and u["accepted"] for u in r))
     put("tryPlus",sum(u["tries"]==2 for u in r))
+    put("savedTotal",sum(u["best"]-u["last"] for u in r))
     put("tryPcnt",100*(1-sum(u["last"] for u in r)/sum(u["best"] for u in r)),".1f")
     put("tryFail",sum(u["blind"] for u in r))
     for name,panel in (("ext","extension"),("str","stress")):
@@ -2430,6 +2725,7 @@ def numerals(e):
     put("starflow",work["seven"]["upper"],".3f")
     put("starlaw",work["power"]["upper"],".3f")
     put("snext",decision["wf-somatic-fresh-08-48"]["new"])
+    put("snextgap",100*(.9-decision["wf-somatic-fresh-08-48"]["after"]),".2f")
     put("snextval",100*decision["wf-somatic-fresh-08-48"]["after"],".2f")
     put("heldfee",held["paid"][cp]["cpu_usec"]/1.e6,",.0f")
     put("heldhi",held["paid"][h]["cpu_usec"]/1.e6,",.0f")
@@ -2578,6 +2874,7 @@ def numerals(e):
     check(len({q[0] for q in ph["joint"]})==1,"Model-dependent count on joint pair replay")
     put("jsol",ph["joint"][0][0])
     _mechanism_values(e,put)
+    _site_values(e,put)
     return v
 JOINT_RECORD = "564939ccdf277721e31d8997492b156f7727dc38b13eb23eabb0c74e5fb2a4c9"
 FORMAL_SIZES = {'price-nfe': 12, 'two-budget': 36, 'endpoint': 14, 'price-ablation': 15, 'unseen': 3, 'execution': 36, 'nonlinear': 6, 'single-rate': 2, 'ports-common-10': 12, 'ports-common-30': 12, 'ports-throughput': 2, 'ports-integral': 2, 'ports-disable': 4, 'ports-cost': 2, 'lookup-common-10': 12, 'lookup-common-30': 12, 'lookup-throughput': 2, 'lookup-integral': 2, 'lookup-disable': 4, 'lookup-cost': 4, 'pair-extension/solvers': 4, 'pair-extension/branch': 2, 'pair-extension/ablation': 9, 'pair-stress/solvers': 4, 'pair-stress/branch': 2, 'pair-stress/ablation': 9}
@@ -3332,6 +3629,7 @@ def _audit_followups(e):
 def audit(data):
     check_joint_population(data)
     f=data["families"]
+    _audit_sites(data)
     _volume_readback(data["extra"],data["checks"]["volume"])
     _peak_results(data["extra"],data["checks"]["temperature"])
     _resolution_readback(data)
@@ -3527,7 +3825,7 @@ def decision_profiles(e):
             ops.append("[] 0 d")
         txt(34,569,"Bounds use the two layouts and exact layers through four transfers. A cap includes every lower even count.",9)
         txt(34,584,("The feasible and lower curves coincide at a closed cap. The observed target may still have an open lower count."
-              if page==1 else "k* is proved at T. For five STAR executions, a separate rejection test closes the target without tightening the whole blue curve."),9)
+              if page==1 else "k* is proved at the target. For five STAR executions, a separate rejection test closes the target without tightening the whole blue curve."),9)
     title("S3    |    Time to reach the target on held-out executions",
           "140 trials per method. Empirical cumulative fraction vs method CPU seconds on a log(1 + seconds) scale, excluding kernel preparation.")
     valid={c:d for c,d in h.items() if d["k"]}
