@@ -20,7 +20,7 @@ evaluation data and tools for two reproducibility tasks.
 ## Recalculate the paper results
 
 Use CPython 3.11 or later with the standard library including `lzma`. Run from the repository root.
-The first command checks the v6.6 transfer model, independent exclusion proofs,
+The first command checks the revised v6.6 transfer model, independent exclusion proofs,
 four-arm workflow searches and eight-arm inference comparisons. It also reconstructs
 the retained two-window panel (2,380 runs across 17 sources), 400 peak-temperature
 searches, 538 matched solid replays and 18 mesh refinements from observations.
@@ -39,9 +39,21 @@ Their 36 first-window quality comparisons already appear under `sites-frontier` 
 `tests.csv`. The remaining 238 rows are in `followup-tests.csv`. The verifier matches
 each contrast by method, budget and metric. A failed check exits with a nonzero status.
 
+The revised v6.6 manuscript uses **356 inline results from 327 distinct fields in each
+language**. The verifier joins the section order in `evaluation/targets.json` to
+recomputed values and checks each language against its own manuscript digest of
+ordered field–value pairs. Repeated results count at every occurrence. Tables and
+figures have separate checks for all 19 panels per language.
+
+The 12 kernel configurations cost **3.63 core-hours** in total (`pulseHours`, 24 pulse
+calculations). The individual and joint proofs through ten constraints, including
+partitions, average **36.6 core-minutes per execution** (`proofMinutes`, 16 executions).
+Both figures use the recorded CPU charges before rounding.
+
 | Output | Interpretation |
 |---|---|
-| `results/numbers.json` | Numerical fields in the article, keyed by quantity |
+| `results/article.csv` | Inline results in reading order, with language, section, one-based position within that section, field and printed value |
+| `results/numbers.json` | Full numerical dictionary used by the analysis, keyed by quantity |
 | `results/constraints.json` | Minimum handoffs for each execution under eight high-swing, ten shared, sixteen spatial and twenty boundary checks. A null means the entire permitted range was excluded |
 | `results/star12.json`, `results/star14.json`, `results/star14-spatial.json` | Independent budget certificates from pulse responses, time differences and cyclic prefix bounds |
 | `results/revision.json`, `results/revision-tests.csv` | Corrected response, search, traffic and work comparisons, including 32 tests in four families |

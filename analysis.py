@@ -1164,7 +1164,14 @@ def _values66(e,put):
                           ("certCost",240,("bound66","quad66","joint66","close66","split66","last66")),
                           ("guidedCost",160,("directfirst66","direct66"))):
         check(sum(paid[g][0] for g in groups)==n,"Receipt denominator "+name)
-        put(name,sum(paid[g][1] for g in groups)*1e-6,",.0f")
+        seconds=sum(paid[g][1] for g in groups)*1e-6
+        put(name,seconds,",.0f")
+        if name=="kernelsCost":
+            put("pulseHours",seconds/3600,".2f")
+        elif name=="certCost":
+            put("proofMinutes",seconds/len(x["joint"])/60,".1f")
+    put("partMinutes",x["joint"][_site66(x,12)]["both"]["partition_paid_cpu_usec"]/60e6,".2f")
+    put("baseMinRaw",next(t["p"] for t in s["secondary"] if t["test"]=="nsga-direct.minimum"),".4f")
     put("jointMiss",miss)
     put("savedHits",y["replay"]["reach"])
     put("directHits",y["direct"]["reach"])
@@ -1178,6 +1185,27 @@ def _values66(e,put):
     for name,k,end in (("toughReach","4000","reach"),("toughHit","4000","minimum"),
                        ("toughLater","16000","reach"),("toughEnd","16000","minimum")):
         put(name,sum(t[k][end] for t in sub))
+    rb={t["test"]:t for t in s["secondary"]}
+    put("reachTies",s["primary"][0]["ties"])
+    put("baseWins",rb["nsga-direct.minimum"]["wins"])
+    put("baseTies",rb["nsga-direct.minimum"]["ties"])
+    put("directHV",rb["nsga-direct.hv"]["mean"],".5f")
+    put("baseSecs",y["nsga-direct"]["cpu"]/s["denominator"],".2f")
+    put("directSecs",y["direct"]["cpu"]/s["denominator"],".2f")
+    check(rb["nsga-direct.hv"]["holm_p"]==s["primary"][1]["holm_p"],"Two adjusted probabilities in abstract")
+    lean=[_response66(x,c,"swing","lean")-_response66(x,c,"swing","base") for c in x["shifts"]]
+    put("leanLo",min(lean),".1f")
+    put("leanHi",max(lean),".1f")
+    d=e["design65"]
+    panels=d["panels"]
+    put("twinRatio",sum(p["paid"]["epsilon-highs"]["cpu_usec"] for p in panels)/
+                    sum(p["paid"]["full"]["cpu_usec"] for p in panels),".1f")
+    put("offMin",sum(r["factors"]["parents"]["4000"]["minimum"] for r in _by_site65(d)))
+    difficult=[panels[t["window"]-1]["decisions"][t["source"]] for t in sub]
+    check(len(sub)==5 and all(u["k"]==v["minimum"] for u,v in zip(difficult,sub))
+          and all(c!=u["k"] for u in difficult for method in METHODS[1:] for group in u["counts"]
+                  for c in group[method]),"Minimum hits on high-transfer windows")
+    put("hardBest",max(sum(c is not None for u in difficult for c in u["counts"][1][m]) for m in METHODS[1:]))
     fb=x["fb"]
     for c,t in fb["primary"].items():
         report=t["base"]["choices"]["p95"]
@@ -1200,6 +1228,8 @@ def _values66(e,put):
     put("byteP",next(t["holm_p"] for t in f["primary"] if t["test"]=="affine.global_bytes"),".2f")
     put("allKNew",dur["totals"]["joint"]["count"])
     put("allBNew",dur["totals"]["joint"]["global_bytes"])
+    put("allLex",dur["totals"]["joint"]["lex"])
+    put("triNSGA",f["totals"]["nsga3d"]["global_bytes"])
     for tag,t in (("fRelative","relative"),("fFixed","fixed")):
         put(tag,sum(p["target"]==t and p["upper"] is not None for p in fb["common"]))
     h=x["headroom"]["pairs"]
@@ -1233,6 +1263,11 @@ def _values66(e,put):
     for tag,k in (("workA","n1-Q0"),("workB","n1-Q50"),("workC","n1-Q90"),
                   ("workD","n2-Q90"),("workE","n3.53-Q90")):
         put(tag,mean(t["rates"][k] for t in rev),".3f")
+    for tag,k in (("expD","n2-Q90"),("expE","n3.53-Q90")):
+        check(all(t["rates"][k]<1<t["rates"]["n1-Q90"] for t in rev),"Direction at high activation")
+        put(tag,100*(1-mean(t["rates"][k] for t in rev)),".1f")
+    check(all(any(name in c for name in ("-somatic-","-germline-")) for c,t in resp["cases"].items()
+              if t["groups"]["linear"]["chosen"][0]>1),"Sources of work reversals")
     for i,tag in enumerate(("workStrain","workHeat","workCross")):
         put(tag,mean(t["cross"][i] for t in rev),".3f")
     for name,variant,idx in (("midNom","middle-grid",0),("fineNom","fine-grid",0),
@@ -1521,8 +1556,8 @@ def _direct_table66(x,zh):
         rows.append([r"\textbf{"+q+"}" for q in fields] if k=="direct" else fields)
     return table("guided",tx("Direct search on the same 3-D kernel","同一三维响应核上的直接搜索"),
             "lrrrrr",rows,tx(
-        r"Pass and minimum count ($k^\star$) out of 140 feasible trials. HV and mean CPU time cover all 160. Two-sided paired tests use 16 executions, with Holm adjustment across three controls and three outcomes (pass, minimum and HV).",
-        r"达标和命中最低次数（$k^\star$）按 140 个可行位置计，HV 和平均 CPU 时间计入全部 160 次。以 16 条轨迹配对做双侧检验，三对照与三指标（达标、最低、HV）共九项作 Holm 校正。"),tabsep=1.9)
+        r"Pass and minimum count ($k^\star$) out of 140 feasible trials. HV and mean search CPU time cover all 160 trials. Two-sided paired tests use 16 executions, with Holm adjustment across three controls and three outcomes (pass, minimum and HV).",
+        r"达标和命中最低次数（$k^\star$）按 140 个可行位置计，HV 和平均搜索 CPU 时间计入全部 160 次。以 16 条轨迹配对做双侧检验，三对照与三指标（达标、最低、HV）共九项作 Holm 校正。"),tabsep=1.9)
 
 
 def _two_windows65(d,zh):
@@ -1530,7 +1565,7 @@ def _two_windows65(d,zh):
     head=tx("Method","方法")
     rows=[r" & \multicolumn{5}{c}{4K} & \multicolumn{5}{c}{16K} & "+tx("Total","合计")+r" \\",
           r"\cmidrule(lr){2-6}\cmidrule(lr){7-11}",
-          [head,*([r"HV","AUC",r"$D^+$",tx("Hit","达标"),tx("Min","最低")]*2),tx("core-s","核秒")],r"\midrule"]
+          [head,*([r"HV$\uparrow$",r"AUC$\uparrow$",r"$D^+\!\downarrow$",tx("Hit","达标"),tx("Min","最低")]*2),tx("core-s","核秒")],r"\midrule"]
     for a in METHODS:
         row=[tex_method(a)]
         for j in (0,1):
@@ -1540,8 +1575,8 @@ def _two_windows65(d,zh):
             row+=[r"\textbf{"+s+"}" if a=="full" else s for s in scores]
         row.append(f"{sum(v['paid'][a]['cpu_usec'] for v in d['panels'])/1.e6:,.0f}")
         rows.append(row)
-    return table("twowindows",tx("Two disjoint windows per source. Frontier quality and decisions over 340 paired runs per method",
-        "每个来源两个不重叠窗口。各方法 340 次配对运行的前沿质量与预算决策"),"lrrrrrrrrrrr",rows,tx(
+    return table("twowindows",tx("Frontier quality and budget decisions for two disjoint windows per source",
+        "每个来源两个不重叠窗口的前沿质量与预算决策"),"lrrrrrrrrrrr",rows,tx(
         r"Hit and Min count target attainment and attainment at the certified minimum, respectively. Bold marks the best means or counts. $D^+=10^3$ IGD$^+$. Quality averages over ten seeds, then windows, then 17 sources. 4K is a prefix. Costs sum 340 full runs, each including setup and verification.",
         r"达标与最低分别统计达到目标、在已证最低档达到目标的次数。粗体为最优均值或次数。$D^+=10^3$ IGD$^+$。先平均十个种子，再平均两窗，最后对 17 个来源等权。4K 为 16K 的前缀。费用为 340 次整轨合计，含建核与复核。"),wide=True,tabsep=3.2)
 
@@ -1708,12 +1743,12 @@ def package_plot(data,zh):
     p.text(3.41,6.18,tx("Opening","法向开口"),"west","rust")
     for j,(title,mechanism,opening) in enumerate((
         (tx("Reduced","降阶模型"),tx("Two strips","双向条带"),tx(r"Spring closure $(r,q)$",r"弹簧平衡 $(r,q)$")),
-        (tx("3-D solid","三维实体"),tx("Face motion","端面位移"),tx(r"Imposed gap $\delta_z$",r"实算开口 $\delta_z$")))):
+        (tx("3-D solid","三维实体"),tx("Integrated shear","剪切积分"),tx(r"Normal opening $\delta_z$",r"实算开口 $\delta_z$")))):
         mid=2.07+4.26*j
         color="ink" if not j else "sea"
         p.line(mid-1.98,4.25,mid+1.98,4.25,color,.86)
         p.text(mid,3.95,r"\textbf{"+title+"}",color=color)
-        p.text(mid,3.5,mechanism+r" $\to\delta_x,\delta_y$")
+        p.text(mid,3.5,mechanism+(r" $\to s_x,s_y$" if j else r" $\to\delta_x,\delta_y$"))
         p.text(mid,3.07,opening)
         p.line(mid,2.80,mid,2.55,color,.6)
         p.line(mid,2.55,4.2,2.55,color,.6)
@@ -1724,8 +1759,8 @@ def package_plot(data,zh):
     p.text(4.2,1.36,tx(r"Range at each corner $\to$ worst range $J_\ell$",
                           r"各角点的峰谷差 $\to$ 最大应变范围 $J_\ell$"))
     return p.finish("physical",tx(
-        r"Two routes from three temperature rises and relative motion to solder strain. The strips predict slip. The solid resolves slip and opening. The inset locates the outer joint (schematic).",
-        r"由三个温升与相对位移求焊料应变。条带预测滑移，实体同时求出滑移与开口。右上为外角焊点位置示意。"))
+        r"The two models share a solder patch. Strips predict tangential slip, whereas the solid supplies integrated shear and normal opening. The inset locates the outer joint.",
+        r"两条路径共用焊点局部模型。条带预测切向滑移，实体提供积分剪切和法向开口。右上为外角焊点位置示意。"))
 
 
 def intro_plot(data,zh,headroom,alternative):
@@ -1804,11 +1839,12 @@ def signal_plot(data,zh):
     p=Plot(zh,"8.35",9.5)
     rows=data["signals"]
     a,b=rows[0][2:4]
-    x=lambda k:.85+7.32*k/640
+    x=lambda k:1.03+7.14*k/640
     for n,(_,site,i,j,mag,_,signal) in enumerate(rows):
         off=3.09 if n==0 else .61
         color=("rust","sea")[n]
-        y=p.grid(.85,off,7.32,1.76,(50,112),(60,80,100))
+        y=p.grid(1.03,off,7.14,1.76,(50,112),(60,80,100))
+        p.lines.append(fr"\node[rotate=90,text=ink] at (.115,{off+.88:.3f}) {{$\ue$}};")
         heading=("$x_1$","$x_2$")[n]+p.word("  corner ","  角点 ")+str(site)
         p.text(.03,off+2.07,heading,"west",color)
         p.text(4.22,off+2.07,fr"${.25*i:g}\to{.25*j:g}$ ms")
@@ -1993,8 +2029,8 @@ def cap_figure(e,zh):
         p.mark(pivot,y(k),"sea",0,.095)
     for i,(en,zhname,col,shape) in enumerate((
             ("Proved minimum","已证最低","sea",0),("Before join","拼接前下端","ink",1),
-            ("4K pick","4K 超额档","rust",2))):
-        u=[9.10,12.28,15.55][i]
+            ("4K if higher","4K 超出时","rust",2))):
+        u=[9.02,12.13,15.14][i]
         p.mark(u,.77,col,shape,.067)
         p.text(u+.16,.77,txt(en,zhname),"west",col)
     p.text(13.38,.195,txt("Handoffs by execution (R = RASflow)","各条轨迹所需换芯数（R 为 RASflow）"))
@@ -2164,8 +2200,8 @@ def temperature_table(e,zh):
                       f"{pls['mean_ue']:.2f}",f"{cp['mean_ue']:.2f}",
                       f"{cp['heat']:+.2f}" if cp["heat"] is not None else "---",
                       f"{r['hits']}/{pls['hits']}/{cp['hits']}"])
-    note=tx(r"T/P/C denote peak PLS, strain PLS and CyclePareto. Mean $J$ ($\ue$) and C minus T (K) include flat inputs. Hits use 220 and 140 nonflat trials. The dash denotes an unrecorded peak.",
-            r"T、P 为峰温和应变 PLS，C 为 CyclePareto。终点应变（$\ue$）与峰温差 C 减 T（K）均含平坦时序，开发组 4K 只留应变。达标数按有降幅的 220 与 140 次运行统计。")
+    note=tx(r"T/P/C denote peak PLS, strain PLS and CyclePareto. Mean $J$ ($\ue$) and C minus T (K) include flat inputs. Hits use 220 and 140 nonflat trials. In development, peak differences are available at 16K only.",
+            r"T、P 为峰温和应变 PLS，C 为 CyclePareto。终点应变（$\ue$）与峰温差 C 减 T（K）均含平坦时序，开发组仅在 16K 统计峰温差。达标数按有降幅的 220 与 140 次运行统计。")
     return table("peak",tx(r"Choosing by peak temperature under $K=n/2$",
                 r"上限 $K=n/2$ 时按峰温选型的代价"),"lrrrrrr",rows,note,tabsep=1.2)
 

@@ -1467,6 +1467,24 @@ def verify_files():
     a.check(("evaluation/revision.json.xz" in seen)==revised, "Missing revised evidence")
 
 
+def article_rows(values, mapping):
+    """Check each displayed value in reading order, including repeated results."""
+    rows = []
+    for language in ("en", "zh"):
+        spec = mapping[language]
+        sections = [keys.split() for keys in spec["sections"]]
+        keys = [key for section in sections for key in section]
+        a.check(len(sections) == 8 and len(keys) == 356 and len(set(keys)) == 327
+                and set(keys) <= values.keys(), "Incomplete text mapping: " + language)
+        pairs = [[(key, values[key]) for key in section] for section in sections]
+        a.check(a.digest(a.encode(pairs)) == spec["sha256"],
+                "Different article sequence or displayed value: " + language)
+        for index, section in enumerate(pairs):
+            for position, (key, value) in enumerate(section, 1):
+                rows.append((language, index or "abstract", position, key, value))
+    return rows
+
+
 def compare(e):
     config = load("benchmarks/calendars.json")
     design = load("benchmarks/protocol.json")
@@ -1647,6 +1665,10 @@ def main():
     assessment={}
     e = a.audit(raw,assessment=assessment)
     values, plates, profiles, sites = compare(e)
+    rows = article_rows(values, expected["article"])
+    print("Revised v6.6: 356 inline values from 327 fields per language.",
+          "Kernel bank:", values["pulseHours"], "core-hours.",
+          "Proofs:", values["proofMinutes"], "core-minutes per execution.")
     if assessment:
         budgets=assessment["budgets"]
         tiers={key:[v[key] for v in budgets.values() if v[key] is not None] for key in next(iter(budgets.values()))}
@@ -1669,6 +1691,10 @@ def main():
             "Changed follow-up results")
     if args.out:
         export(args.out, e, families, values, plates, profiles, sites, report)
+        with (args.out / "article.csv").open("w", encoding="utf-8", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(["language", "section", "position", "field", "value"])
+            writer.writerows(rows)
     all_groups=groups+list(report["tests"].values())+revision_groups
     print(f"Verified {sum(map(len, all_groups))} tests in {len(all_groups)} families, "
           f"{len(values)} numerical fields and {len(plates['en'])} plates per language.")

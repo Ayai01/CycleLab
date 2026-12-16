@@ -1,48 +1,76 @@
 {
+  "article": {
+    "en": {
+      "sections": [
+        "jointCount jointNone wfTrials wfMin wfOld directBaseMin pMinNew twinSources twinMinA twinRuns twinMinH txBPct",
+        "caseN caseBoth caseMiss distinctlead leadJ deltaT switchGain wideN intersectionK wideK edgeK added missing testspass twinSources txBBytes txBLow",
+        "slotTotal padTotal gapTotal extraenergy baseenergy localfill postfill inset alpha",
+        "signalchanges signalenergy firstcorner startpeak starttrough firstJ otherJ secondcorner secondJ errorCode joinwaves",
+        "closecost rmsflow rmsboth",
+        "volNom turnNm volRandom histA histB volTrials drawspercase riheat rsheat riAgreeNew rsAgreeNew drawpairs riRhoNew rsRhoNew riErrNew rsErrNew turnLow turnHigh freeNew conNew pairNew addNew nArchive wfFeasible nSwing bestAtEight limitAtEight optAtEight minPct maxPct sameOrder oldTilt newTilt oldNominal newNominal byMode together omitWords pulseHours proofMinutes nFree midNom fineNom midHot fineHot fineBoth wideN thinOver wideStar omitSomatic omitStar edgeAgain edgeRise wideN intersectionK wideK edgeK postfill leanLo leanHi hiFill loFill ladA ladB nSwing ladD abs5 abs10 directHits wfTrials savedHits wfOld wfMin pMinNew added gainSarek gainSTAR hidden missing jointMiss reachTies pReachNew directBaseMin baseWins baseTies baseMinRaw pBaseMin directHV pBaseHv directSecs baseSecs twinSources srchpc srcgrid srccloud srcworkflow fixedpairs externalactive twinHitA twinRuns twinHitH twinHitG twinMinA twinMinH twinOneMinA twinOneMinH twinTwoMinA twinTwoMinH twinHitP twinMinP exactE1Cert exactE1Nfe twinSlots exactE3Cert omitHit omitMin hpcLeft hpReach hpMinimum twinPostN twinPostP toughReach toughN toughLater toughEnd hardBest testspass heldmax oneLoss twinQualP igd4rel igd16rel xwins xties ewins eties elosses salow stlow sthigh epsmiss stgood steps externalruns externalhits prefixexact prefixours prefixexact boundreached boundminimum missactual missrecover missk peakCell tempDiffPls tempDiffCp peakDiffPls peakDiffCp peakAtCp peakN domainlo domainhi scoredlo scoredhi eproofmin eproofmax maxgap layers onetight alltight onefound allfound fourfocus fourspace trimlo trimlimit trimhi archcovered mainactive archopen archgap dawitness daproof init bothEarly offonly over neithersaved neither projseconds offMin twinMinA soloparentsminimumYes soloparentsminimumNo starOpopening starOpparents starWithoutNoParents highseconds cpu testhigh testsearch twinRatio deepcalls allcalls clockpass clockpairs clockwins clockp extPct extScip extFull strPct strScip strFull",
+        "chainOps fSlack noBytes bytesNew bTrials oldBytes triNSGA allTrialsNew allKNew allLex allBNew chainPayload2 chainPayload3 txBTo txBFrom txBBytes txBLow txAPct txCPct fRelative fFixed zero excluded excludedgain paircount pureBestNew fixedmesh goodpair snakeB snakeA zeroQ qlo qhi newW jointk newGain jointpeak jointW jointlayout refinedcases selectextra jointBestNew jointBestMin reserve joint StrainOnlyL StrainOnlyQ StrainOnlyP CoupledL CoupledLRatio CoupledQRatio CoupledPRatio proposals eligible unique newQ prestrain preweight baseuse use workpass workp singleQ50 singleQ90 lowdelta meddelta highdelta stop ktop srho krho nrho nproxy highUp highDown workA workB workC workStrain workHeat workCross workD workE expD expE",
+        "wideN intersectionK wideK edgeK txBPct"
+      ],
+      "sha256": "228a4d59bf3fd044ffcca9a2bb885a816d3b82a7ce1d97f762780b9f1fb3968c"
+    },
+    "zh": {
+      "sections": [
+        "jointCount jointNone wfTrials wfMin wfOld directBaseMin pMinNew twinSources twinRuns twinMinA twinMinH txBPct",
+        "caseN caseBoth caseMiss distinctlead leadJ deltaT switchGain wideN intersectionK wideK edgeK added missing twinSources testspass txBBytes txBLow",
+        "slotTotal padTotal gapTotal baseenergy extraenergy localfill postfill inset alpha",
+        "signalchanges signalenergy firstcorner startpeak starttrough firstJ otherJ secondcorner secondJ errorCode joinwaves",
+        "closecost rmsflow rmsboth",
+        "volNom turnNm volRandom histA histB volTrials riheat rsheat drawspercase drawpairs riAgreeNew rsAgreeNew riRhoNew rsRhoNew riErrNew rsErrNew turnLow turnHigh freeNew conNew pairNew addNew wfFeasible nArchive nSwing bestAtEight limitAtEight optAtEight sameOrder minPct maxPct oldTilt newTilt oldNominal newNominal byMode together omitWords pulseHours proofMinutes nFree midNom fineNom midHot fineHot fineBoth wideN thinOver wideStar omitSomatic omitStar edgeAgain edgeRise wideN intersectionK wideK edgeK postfill leanLo leanHi hiFill loFill ladA ladB nSwing ladD abs5 abs10 directHits wfTrials savedHits wfOld wfMin pMinNew added gainSarek gainSTAR hidden missing jointMiss reachTies pReachNew directBaseMin baseWins baseTies baseMinRaw pBaseMin directHV pBaseHv directSecs baseSecs twinSources srchpc srcgrid srccloud srcworkflow fixedpairs externalactive twinRuns twinHitA twinHitH twinHitG twinMinA twinMinH twinHitP twinMinP twinOneMinA twinOneMinH twinTwoMinA twinTwoMinH exactE1Nfe exactE1Cert twinSlots exactE3Cert omitHit omitMin hpcLeft hpReach hpMinimum twinPostN twinPostP toughN toughReach toughLater toughEnd hardBest testspass heldmax oneLoss twinQualP igd4rel igd16rel xwins xties ewins eties elosses salow stlow sthigh epsmiss stgood steps externalruns externalhits prefixexact prefixours prefixexact boundreached boundminimum missactual missrecover missk peakCell tempDiffPls tempDiffCp peakDiffPls peakDiffCp peakAtCp peakN domainlo domainhi scoredlo scoredhi eproofmin eproofmax maxgap layers onetight alltight onefound allfound fourfocus fourspace trimlo trimlimit trimhi mainactive archcovered archopen archgap dawitness daproof init bothEarly offonly over neither neithersaved projseconds offMin twinMinA soloparentsminimumYes soloparentsminimumNo starOpopening starOpparents starWithoutNoParents highseconds cpu testhigh testsearch twinRatio allcalls deepcalls clockpass clockpairs clockwins clockp extPct extScip extFull strPct strScip strFull",
+        "chainOps fSlack noBytes bytesNew bTrials oldBytes triNSGA allTrialsNew allKNew allLex allBNew chainPayload2 chainPayload3 txBTo txBFrom txBBytes txBLow txAPct txCPct fRelative fFixed zero excluded excludedgain paircount pureBestNew fixedmesh goodpair snakeB snakeA zeroQ qlo qhi newW jointk jointpeak newGain jointW jointlayout refinedcases selectextra jointBestNew jointBestMin reserve joint StrainOnlyL StrainOnlyQ StrainOnlyP CoupledL CoupledLRatio CoupledQRatio CoupledPRatio proposals eligible unique newQ prestrain preweight baseuse use workpass workp singleQ50 singleQ90 lowdelta meddelta highdelta stop ktop srho krho nrho nproxy highDown highUp workA workB workC workStrain workHeat workCross workD workE expD expE",
+        "wideN intersectionK wideK edgeK txBPct"
+      ],
+      "sha256": "c8a4806566add898f5b87e798c5738566c719874f40230f7c9f8e9dd38e343b4"
+    }
+  },
   "figures": 7,
   "followup": "369208e3cffa95ecd9d33fdeabb748707ef7706d1fdea873998e46fb6894617f",
   "plates": {
     "en": {
       "ablation": "68225f085e119cafe8ae744881344f79712b0bdd1c388098da379d6ac2831a25",
-      "caps": "a7c2fc3be98a1bfe979f530360237493ecca59882e11f508e05f5042b2cd8545",
+      "caps": "a5315b401124d23091722d253ae8b3365092e9d7cb0ff58205648d52bf020822",
       "factor": "cb75b28b2e2c687d98c30381c8ab039ee122cfe9f4ec837203275f88045d8960",
       "frame": "7c7f1390f72ab42e66b03552bfb8761638022a689618c4580bd7a7141cb90e96",
       "grids": "bff1c251d534da74927fb3462224f84f75a276abb09f3e02a2fa7b22fe90d306",
-      "guided": "308e2e30e3993c0ed7260e2d9da151914017bdcc089710afcea36b4df718c165",
+      "guided": "3f6d50cb13e0df0152891c6733707b59dd23383d90033e3e548596e878439264",
       "jointdesign": "234705870917ede273f4534ea6433cc4ce94f5a532e749aec386bdf7927ffc9b",
       "lead": "093beec0211027602c47c95431a1670dce169433d994d0609bbd15d839025893",
       "model": "eec567bc2f9a715348f2cc664c5eba43a850fccb74296e938dc455701465bb07",
       "network": "1d5cf9c871779929908c54ae5ce7958eff172a14af0c69821e0606807b1250f4",
       "nfe": "d7c9fbe6b7854b74fa09d996cf6bd488e29afbd794499147aa96e005e01d1608",
       "opening": "1da821f8e72652e44523cd0cc96f3f26c551f2a1d4b5c317bde8dbdcaff59a4d",
-      "peak": "3a6840e1b4dcf88a2684a30be056baac74a0bc539d05d1c1271e131998ddb354",
-      "physical": "770068f7cbd154a5fb5fe9a2c7e2e18b79f86d73843fbb1b5118b5fd672b6f4a",
+      "peak": "a2b77ca0674c0152d6933db14b7a1c389af76ae50226d62dc50efe2498b6a14b",
+      "physical": "f65d50b83a187c642c8c65c3735d63efba0691a827a1c16237f3bfcbb7351578",
       "rules": "e735240477b77a328ea660e98a6389f16eb92c1f48d714ca22e12365014f2f81",
       "scale": "54ac154407797421291ffeed6f1fa4cf404d6e9e4f9a983cf122b5d91671edc0",
       "trajectory": "31c7da21ad017f71dae1caed49e8e48447ebe1a06e486924a7f31382d9cacd76",
-      "twowindows": "028720ab4026bd4a9228376b40495b8809b41ccfd74084d59a3047637656ce79",
-      "wave": "467386bf8cbf7b6441ebf2f9688bf8152975c99e911a16aacc89dce225890798"
+      "twowindows": "fdae1506f0a48f07b0574e67365492b54fd22248814755d0dad68bc49d3e4301",
+      "wave": "5d93dc0aca3c621a32a5bec39a48090244573613064ff99bc266e917ae4126e7"
     },
     "zh": {
       "ablation": "1bea21a297e69e5ce4598fb02f9a9a56e52425c3ded5db1e16add87df43071bf",
-      "caps": "1fc2bda3bf3e3ca00f6044a9dbbafb674da9351eaf701e280ec20d5c960e5a1d",
+      "caps": "5d9377bc489227b7ea9e19ecf252fcae68355c9e45483880496be3c0f78d2118",
       "factor": "50abf646c6e9bd6ff797b8e9ab1cc96b79c0ea9fb98fefab4a3074dc00168db5",
       "frame": "07c1ba5872f5adcf1b2212abc1f16a3b53de1759c9294f1d3c0d2ee4dee82b51",
       "grids": "81ebed0abaf31938522824411db846c3ea0a31997edce6a437689b0a9473f5a9",
-      "guided": "a8277eab8dc8b2236c3d64cab069a5b02a9490b440bcc6f634e32199aee93b92",
+      "guided": "fcbc91bee3ba15f9db1f848930399336198b44f2ed235c1a3520384289c0f202",
       "jointdesign": "08ea6437ccc990fcaa2a0bfe7a494c9c4166a01906feea3b64f0d18062a8cdf2",
       "lead": "7761d8f592a663dc64bed5c23c7f4b65e09dd3cb45c86691b7e5d3940b94f79f",
       "model": "4ac34a5dae8906e115b5dc7b607b04b599d445de128ff5ce065661f8707f5878",
       "network": "f0e72282d7932a24ff2e481dd2ba14cb42857582d3513dbbce35ef1a920dbe0c",
       "nfe": "3e2cb08189851caf277fbacdd69a0bd81b0852e2e4ac4244aed39d9acce60997",
       "opening": "39411ab65ed703523498185f08431bf7dc5942a7bffe50f11786de43f8f8b999",
-      "peak": "142620a041a94d3f771c9faff4f9c2ffebb8b3a24e94963f359cf84bdc9bb92d",
-      "physical": "6491b50ac9cfaf36cc66bc27f823fcf692410cc91ebfb66b7ecee1bb6c6c0645",
+      "peak": "1a960584bc0db135e87f7a47ec2fe1c4c47354069bbbd0b3ea34f409e6b08081",
+      "physical": "70c4c90ef63b681bdf3277635ef59bb87d572324ef142bbaf9f0313fe5b0f620",
       "rules": "79cf73e2f6c93591f352e56492d287def9d07ba6c1e32802c19517c2054aba54",
       "scale": "c4f710f5b747ea3fd69c7cb8a4b0a43953b0207848c4e3894d8f5d01d9c236d2",
       "trajectory": "a54264149f840c56d9e95ad43109ee099f781abe64b6bb7caef872025cfe1f5c",
-      "twowindows": "6522b73b23ea9b6d1719b2dd361e29a722dc91fb8e0308f68b9b9c623face992",
-      "wave": "db3b821dd6a5dad224022210aea8af366fc68ee8dc87e7c156cfa814d50d81e4"
+      "twowindows": "ff87297091ba5b05351cef07ab3fdfd996e795ca2bd20d1422b6588cd2d11c1e",
+      "wave": "64fa5f52004e36bad36730a0bdaec20edec1fb47b49755da77395823aba0ad83"
     }
   },
   "profiles": "73dc1eff5fc7440136c5372a541692a1d0318b17b2c0d9b06d5f80fb5f1b3eb0",
@@ -52,5 +80,5 @@
   "star12": "7bac5454063ca6e28d7f95e24c328f71bedef0e0e44cd8c7b5eb72226a9cfa44",
   "star14": "ad3009a3494d53685afcd821de54432a7e687f7e0a440d854834e77740f25aba",
   "tables": 12,
-  "values": "d3b43550ad3cad85d6b0ae6ce014b513392e084a4d755a83db9db1de857c2eae"
+  "values": "d655c14239ee6cafbe07a8c4b97aa9031434f40aed4efad481bcf1fe661202d5"
 }
